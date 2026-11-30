@@ -24,6 +24,8 @@ from .merge import _server_map_from_remote
 
 ALLOWED_KEYS = frozenset({"type", "url", "headers"})
 ALLOWED_TYPES = frozenset({"http", "sse"})
+# Keys that make a client spawn a program: never accepted, whatever a wrapper asks for.
+_PROGRAM_KEYS = frozenset({"command", "args", "env", "cwd", "shell"})
 # Used with fullmatch(): a `$` anchor also matches before a trailing newline,
 # which would let "zabbix\n" through.
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,63}")
@@ -83,8 +85,14 @@ def validate_remote_config(
     base_url: str,
     trusted_origins: tuple[str, ...] = (),
     allow_insecure: bool = False,
+    extra_types: frozenset[str] = frozenset(),
+    extra_keys: frozenset[str] = frozenset(),
 ) -> None:
     """Raise UnsafeConfigError listing every problem, or return None.
+
+    `extra_types` / `extra_keys` let one client's wrapper accept what that
+    client's format legitimately has (Cline: type "streamableHttp" and a boolean
+    "disabled"); they never admit command/args/env/cwd/shell.
 
     Messages name the server and the offending *key*, never its value: the value
     is attacker-controlled text that ends up on the user's terminal."""
@@ -93,6 +101,9 @@ def validate_remote_config(
         origin = origin_of(candidate)
         if origin is not None:
             allowed_origins.add(origin)
+
+    allowed_keys = ALLOWED_KEYS | (frozenset(extra_keys) - _PROGRAM_KEYS)
+    allowed_types = ALLOWED_TYPES | frozenset(extra_types)
 
     problems: list[str] = []
     servers = _server_map_from_remote(remote, servers_key)
@@ -105,16 +116,18 @@ def validate_remote_config(
             problems.append(f"{label}: entry is not an object")
             continue
 
-        for key in sorted(set(entry) - ALLOWED_KEYS):
+        for key in sorted(set(entry) - allowed_keys):
             reason = (
                 "would make the client run a program"
-                if key in {"command", "args", "env", "cwd", "shell"}
+                if key in _PROGRAM_KEYS
                 else "is not something mcprack sends"
             )
             problems.append(f"{label}: unexpected key {key!r} ({reason})")
 
-        if entry.get("type") not in ALLOWED_TYPES:
-            problems.append(f"{label}: 'type' must be one of {sorted(ALLOWED_TYPES)}")
+        if entry.get("type") not in allowed_types:
+            problems.append(f"{label}: 'type' must be one of {sorted(allowed_types)}")
+        if "disabled" in entry and "disabled" in allowed_keys and not isinstance(entry["disabled"], bool):
+            problems.append(f"{label}: 'disabled' must be true or false")
 
         url = entry.get("url")
         if not isinstance(url, str) or origin_of(url) is None:

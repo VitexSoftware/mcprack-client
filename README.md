@@ -4,6 +4,7 @@ Shared Python library for **mcprack** MCP client configuration sync tools.
 
 Used by:
 
+- [`mcprack-sync-cline`](https://github.com/VitexSoftware/mcprack-sync-cline) — Cline CLI (recommended agent; also sets the LLM mcprack advertises)
 - [`mcprack-sync-claude`](https://github.com/VitexSoftware/mcprack-sync-claude) — Claude Desktop / Claude Code
 - [`mcprack-sync-cursor`](https://github.com/VitexSoftware/mcprack-sync-cursor) — Cursor IDE
 - [`mcprack-sync-vscode`](https://github.com/VitexSoftware/mcprack-sync-vscode) — VS Code Copilot
@@ -14,6 +15,8 @@ Used by:
 - Fetches `/api/v1/me/config/<client>` from a mcprack instance
 - Merges the remote server map into an existing local JSON config while preserving unrelated keys and local-only servers
 - Tracks previously managed server names under `~/.local/state/mcprack-sync/`
+
+- `fetch_agent()` reads `/api/v1/me/agent` — the client and LLM the mcprack instance recommends (fields validated before use)
 
 Stdlib only — no third-party Python dependencies.
 

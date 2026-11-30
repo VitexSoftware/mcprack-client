@@ -1,3 +1,13 @@
+mcprack-client (1.1.0-1) UNRELEASED; urgency=medium
+
+  * Add fetch_agent() for GET /api/v1/me/agent (recommended client + LLM).
+  * validate_remote_config: opt-in extra_types/extra_keys (never program
+    keys such as command/args/env).
+  * merge: keep_local_keys keeps user-controlled per-entry keys; run_cli
+    hooks for client-specific sync options (used by mcprack-sync-cline).
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Mon, 30 Nov 2026 23:45:43 +0100
+
 mcprack-client (1.0.0-1) UNRELEASED; urgency=medium
 
   * Initial release — shared library for Claude/Cursor/VS Code sync utils.

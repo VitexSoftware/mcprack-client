@@ -20,6 +20,12 @@ from .write import ConcurrentModification, atomic_write_json, file_signature, lo
 
 
 ResolvePath = Callable[[], Path]
+# Wrapper hooks (all optional):
+#   extend_sync_parser(parser)            - add client-specific `sync` options
+#   transform_remote(remote, settings)    - adjust the *validated* answer before
+#                                            it is merged (e.g. add the token header)
+#   after_sync(args, settings) -> int     - extra work after the servers are merged
+#                                            (also on --dry-run; check args.dry_run)
 
 
 def _load_managed(tool: str) -> list[str]:
@@ -45,7 +51,11 @@ def _save_managed(tool: str, names: list[str], config_path: Path) -> None:
     atomic_write_json(path, payload, backup=False)
 
 
-def build_parser(prog: str, description: str) -> argparse.ArgumentParser:
+def build_parser(
+    prog: str,
+    description: str,
+    extend_sync_parser: Callable[[argparse.ArgumentParser], None] | None = None,
+) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=prog, description=description)
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -62,6 +72,8 @@ def build_parser(prog: str, description: str) -> argparse.ArgumentParser:
         default=None,
         help="Override the target client config path",
     )
+    if extend_sync_parser is not None:
+        extend_sync_parser(sync)
 
     sub.add_parser("status", help="Show settings, target path, and managed server names")
 
@@ -98,8 +110,14 @@ def run_cli(
     servers_key: str,
     resolve_config_path: ResolvePath,
     argv: Sequence[str] | None = None,
+    extra_types: frozenset[str] = frozenset(),
+    extra_keys: frozenset[str] = frozenset(),
+    keep_local_keys: frozenset[str] = frozenset(),
+    extend_sync_parser: Callable[[argparse.ArgumentParser], None] | None = None,
+    transform_remote: Callable[[dict[str, Any], Any], dict[str, Any]] | None = None,
+    after_sync: Callable[[argparse.Namespace, Any], int] | None = None,
 ) -> int:
-    parser = build_parser(prog, description)
+    parser = build_parser(prog, description, extend_sync_parser)
     args = parser.parse_args(argv)
 
     if args.command == "configure":
@@ -162,12 +180,17 @@ def run_cli(
             base_url=settings.url,
             trusted_origins=settings.trusted_origins,
             allow_insecure=settings.allow_insecure,
+            extra_types=extra_types,
+            extra_keys=extra_keys,
         )
     except UnsafeConfigError as exc:
         print(f"refusing the answer from {settings.url} - nothing was written:", file=sys.stderr)
         for problem in exc.problems:
             print(f"  - {problem}", file=sys.stderr)
         return 3
+
+    if transform_remote is not None:
+        remote = transform_remote(remote, settings)
 
     def read_and_merge():
         signature = file_signature(config_path)
@@ -178,6 +201,7 @@ def run_cli(
             servers_key=servers_key,
             previously_managed=_load_managed(tool),
             replace_all=bool(args.replace),
+            keep_local_keys=keep_local_keys,
         )
 
     try:
@@ -201,7 +225,7 @@ def run_cli(
 
     if args.dry_run:
         print("dry-run:   no files written")
-        return 0
+        return after_sync(args, settings) if after_sync is not None else 0
 
     if result.changed or not config_path.is_file():
         # The client (Claude Code rewrites ~/.claude.json all the time) may save
@@ -222,4 +246,4 @@ def run_cli(
             return 1
         print(f"wrote:     {config_path}")
     _save_managed(tool, result.managed_names, config_path)
-    return 0
+    return after_sync(args, settings) if after_sync is not None else 0

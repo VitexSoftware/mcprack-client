@@ -1,4 +1,4 @@
-"""HTTP client for mcprack's /api/v1/me/config/<client> endpoint."""
+"""HTTP client for mcprack's /api/v1/me/config/<client> and /api/v1/me/agent endpoints."""
 
 from __future__ import annotations
 
@@ -38,6 +38,61 @@ class McprackApiError(RuntimeError):
         self.status = status
 
 
+def _api_get(
+    base_url: str,
+    token: str,
+    path: str,
+    *,
+    what: str,
+    timeout: float = 30.0,
+    allow_insecure: bool = False,
+) -> Any:
+    """GET `path` on mcprack with the API token and return the decoded JSON.
+    Token only over https/loopback, redirects never followed, size-limited."""
+    if not transport_is_acceptable(base_url, allow_insecure=allow_insecure):
+        raise McprackApiError(
+            "refusing to send the API token over plain http (it would cross the network in clear text): "
+            "use an https:// MCPRACK_URL, or set MCPRACK_ALLOW_INSECURE=1 on a trusted private network"
+        )
+    url = f"{base_url.rstrip('/')}{path}"
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/json",
+            "Authorization": f"Bearer {token}",
+            "User-Agent": "mcprack-client/1.0",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout) as response:
+            raw = response.read(MAX_RESPONSE_BYTES + 1)
+        if len(raw) > MAX_RESPONSE_BYTES:
+            raise McprackApiError(f"mcprack API answer is larger than {MAX_RESPONSE_BYTES} bytes - refusing it")
+        return json.loads(raw.decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if 300 <= exc.code < 400:
+            raise McprackApiError(
+                f"mcprack API answered with a redirect (HTTP {exc.code}); it is not followed because the API token "
+                "must not leave the host you configured - correct MCPRACK_URL",
+                status=exc.code,
+            ) from exc
+        body = ""
+        try:
+            body = exc.read(2048).decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        detail = _printable(body.strip() or str(exc.reason))
+        raise McprackApiError(
+            f"mcprack API HTTP {exc.code} for {what}: {detail}",
+            status=exc.code,
+        ) from exc
+    except urllib.error.URLError as exc:
+        raise McprackApiError(f"mcprack API unreachable at {url}: {exc.reason}") from exc
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise McprackApiError(f"mcprack API returned invalid JSON: {_printable(str(exc))}") from exc
+
+
 def fetch_client_config(
     base_url: str,
     token: str,
@@ -53,48 +108,9 @@ def fetch_client_config(
     """
     if not _CLIENT_NAME.fullmatch(client):
         raise McprackApiError(f"invalid client name {client!r}")
-    if not transport_is_acceptable(base_url, allow_insecure=allow_insecure):
-        raise McprackApiError(
-            "refusing to send the API token over plain http (it would cross the network in clear text): "
-            "use an https:// MCPRACK_URL, or set MCPRACK_ALLOW_INSECURE=1 on a trusted private network"
-        )
-    url = f"{base_url.rstrip('/')}/api/v1/me/config/{client}"
-    request = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/json",
-            "Authorization": f"Bearer {token}",
-            "User-Agent": "mcprack-client/1.0",
-        },
-        method="GET",
+    payload = _api_get(
+        base_url, token, f"/api/v1/me/config/{client}", what=client, timeout=timeout, allow_insecure=allow_insecure
     )
-    try:
-        with urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout) as response:
-            raw = response.read(MAX_RESPONSE_BYTES + 1)
-        if len(raw) > MAX_RESPONSE_BYTES:
-            raise McprackApiError(f"mcprack API answer is larger than {MAX_RESPONSE_BYTES} bytes - refusing it")
-        payload = json.loads(raw.decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        if 300 <= exc.code < 400:
-            raise McprackApiError(
-                f"mcprack API answered with a redirect (HTTP {exc.code}); it is not followed because the API token "
-                "must not leave the host you configured - correct MCPRACK_URL",
-                status=exc.code,
-            ) from exc
-        body = ""
-        try:
-            body = exc.read(2048).decode("utf-8", errors="replace")
-        except Exception:
-            pass
-        detail = _printable(body.strip() or str(exc.reason))
-        raise McprackApiError(
-            f"mcprack API HTTP {exc.code} for {client}: {detail}",
-            status=exc.code,
-        ) from exc
-    except urllib.error.URLError as exc:
-        raise McprackApiError(f"mcprack API unreachable at {url}: {exc.reason}") from exc
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise McprackApiError(f"mcprack API returned invalid JSON: {_printable(str(exc))}") from exc
 
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, dict):
@@ -109,3 +125,64 @@ def fetch_client_config(
     if not isinstance(config, dict):
         raise McprackApiError("mcprack API response missing config object")
     return config
+
+
+# What a model id / provider id may look like: printable, single line, bounded.
+_LLM_TEXT = re.compile(r"[\x21-\x7e][\x20-\x7e]{0,255}")
+_PROVIDER = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+
+
+def fetch_agent(
+    base_url: str,
+    token: str,
+    *,
+    timeout: float = 30.0,
+    allow_insecure: bool = False,
+) -> dict[str, Any]:
+    """`GET /api/v1/me/agent`: the agent client and LLM mcprack recommends.
+
+    Returns {"recommended_client": str, "llm": dict | None}. The LLM fields are
+    validated (they end up in the client's settings): `base_url` an absolute
+    http(s) URL without credentials, `model`/`provider` single-line printable
+    text, `context_window` a positive int or None. A mcprack older than this
+    endpoint answers 404 - reported as McprackApiError with status 404."""
+    payload = _api_get(base_url, token, "/api/v1/me/agent", what="agent", timeout=timeout, allow_insecure=allow_insecure)
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        raise McprackApiError("mcprack API response missing data object")
+    client = data.get("recommended_client")
+    if not isinstance(client, str) or not _CLIENT_NAME.fullmatch(client):
+        raise McprackApiError("mcprack API sent an unusable recommended_client")
+    llm = data.get("llm")
+    if llm is None:
+        return {"recommended_client": client, "llm": None}
+    if not isinstance(llm, dict):
+        raise McprackApiError("mcprack API sent an unusable llm object")
+
+    from urllib.parse import urlsplit
+
+    from .validate import origin_of
+
+    llm_url = llm.get("base_url")
+    if not isinstance(llm_url, str) or origin_of(llm_url) is None or urlsplit(llm_url).username or "${" in llm_url:
+        raise McprackApiError("mcprack API sent an unusable llm.base_url")
+    for key in ("model", "api_key"):
+        value = llm.get(key)
+        if not isinstance(value, str) or not _LLM_TEXT.fullmatch(value):
+            raise McprackApiError(f"mcprack API sent an unusable llm.{key}")
+    provider = llm.get("provider", "openai-compatible")
+    if not isinstance(provider, str) or not _PROVIDER.fullmatch(provider):
+        raise McprackApiError("mcprack API sent an unusable llm.provider")
+    context = llm.get("context_window")
+    if context is not None and (not isinstance(context, int) or isinstance(context, bool) or not 0 < context < 10_000_000):
+        raise McprackApiError("mcprack API sent an unusable llm.context_window")
+    return {
+        "recommended_client": client,
+        "llm": {
+            "provider": provider,
+            "base_url": llm_url.strip(),
+            "model": llm["model"],
+            "api_key": llm["api_key"],
+            "context_window": context,
+        },
+    }

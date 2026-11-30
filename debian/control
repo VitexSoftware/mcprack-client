@@ -21,6 +21,6 @@ Depends:
  ${misc:Depends},
  ${python3:Depends},
 Description: shared library for mcprack MCP client config sync tools
- Library used by mcprack-sync-claude, mcprack-sync-cursor and
+ Library used by mcprack-sync-cline, mcprack-sync-claude, mcprack-sync-cursor and
  mcprack-sync-vscode to fetch a user's MCP server selection from a
  mcprack instance and merge it into the local client configuration file.

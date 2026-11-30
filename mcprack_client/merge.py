@@ -37,6 +37,7 @@ def merge_mcp_config(
     servers_key: str,
     previously_managed: list[str] | set[str] | None = None,
     replace_all: bool = False,
+    keep_local_keys: frozenset[str] = frozenset(),
 ) -> MergeResult:
     """Merge remote mcp server entries into an existing client config.
 
@@ -45,7 +46,11 @@ def merge_mcp_config(
       longer in the remote selection (unless ``replace_all``).
     - With ``replace_all``, the entire ``servers_key`` map is replaced.
     - All other top-level keys (preferences, etc.) are preserved.
+    - ``keep_local_keys``: per-entry keys the *user* controls in the client
+      (Cline: autoApprove, alwaysAllow, timeout, disabled). For an entry that
+      already exists locally their local value wins over the remote one.
     """
+    keep = frozenset(keep_local_keys) - {"type", "url", "headers", "command", "args", "env", "cwd", "shell"}
     base: dict[str, Any] = dict(existing or {})
     remote_servers = _server_map_from_remote(remote, servers_key)
     previous = set(previously_managed or [])
@@ -69,6 +74,9 @@ def merge_mcp_config(
                 removed.append(name)
 
     for name, entry in remote_servers.items():
+        old = local_servers.get(name)
+        if keep and isinstance(old, dict) and isinstance(entry, dict):
+            entry = {**entry, **{key: old[key] for key in keep if key in old}}
         if name not in local_servers:
             added.append(name)
         elif local_servers[name] != entry:
