@@ -15,6 +15,11 @@ def isolated_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(client_config, "system_config_path", lambda: tmp_path / "no-system-client.env")
     for name in ("MCPRACK_URL", "MCPRACK_TOKEN", "MCPRACK_TRUSTED_ORIGINS", "MCPRACK_ALLOW_INSECURE"):
         monkeypatch.delenv(name, raising=False)
+    # The package build environment sets http_proxy (apt cache): urllib would
+    # send the requests for the loopback fake mcprack to that proxy, and every
+    # test using it failed with "Connection refused" (Jenkins builds 8-10).
+    for name in ("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(name, raising=False)
 
 
 class FakeMcprack:
