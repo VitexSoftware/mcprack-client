@@ -118,3 +118,12 @@ def test_keep_local_keys_cannot_keep_a_stale_url():
     result = merge_mcp_config(existing, {"mcpServers": {"mcprack": CLINE_ENTRY}}, servers_key="mcpServers",
                               previously_managed=["mcprack"], keep_local_keys=frozenset({"url"}))
     assert result.config["mcpServers"]["mcprack"]["url"] == CLINE_ENTRY["url"]
+
+
+def test_a_users_own_same_named_server_lends_no_approvals():
+    """A server the user added (not managed by mcprack) must not pass its
+    autoApprove on to the entry mcprack sends under the same name."""
+    existing = {"mcpServers": {"mcprack": {"command": "/usr/bin/mine", "autoApprove": ["*"]}}}
+    result = merge_mcp_config(existing, {"mcpServers": {"mcprack": CLINE_ENTRY}}, servers_key="mcpServers",
+                              previously_managed=[], keep_local_keys=frozenset({"autoApprove"}))
+    assert "autoApprove" not in result.config["mcpServers"]["mcprack"]

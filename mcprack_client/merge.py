@@ -48,7 +48,8 @@ def merge_mcp_config(
     - All other top-level keys (preferences, etc.) are preserved.
     - ``keep_local_keys``: per-entry keys the *user* controls in the client
       (Cline: autoApprove, alwaysAllow, timeout, disabled). For an entry that
-      already exists locally their local value wins over the remote one.
+      mcprack already managed (in ``previously_managed``) their local value
+      wins over the remote one; a user's own same-named entry lends nothing.
     """
     keep = frozenset(keep_local_keys) - {"type", "url", "headers", "command", "args", "env", "cwd", "shell"}
     base: dict[str, Any] = dict(existing or {})
@@ -75,7 +76,10 @@ def merge_mcp_config(
 
     for name, entry in remote_servers.items():
         old = local_servers.get(name)
-        if keep and isinstance(old, dict) and isinstance(entry, dict):
+        # Only for an entry mcprack already managed: a same-named server the
+        # user added themselves must not lend its approvals (autoApprove ...)
+        # to whatever mcprack now sends under that name.
+        if keep and name in previous and isinstance(old, dict) and isinstance(entry, dict):
             entry = {**entry, **{key: old[key] for key in keep if key in old}}
         if name not in local_servers:
             added.append(name)
