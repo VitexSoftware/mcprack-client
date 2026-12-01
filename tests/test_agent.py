@@ -13,6 +13,8 @@ LLM = {
     "base_url": "http://10.11.182.105:8080/v1",
     "model": "/var/lib/llm/Qwen3.5-9B-Q6_K.gguf",
     "context_window": 65536,
+    "max_input_tokens": 32768,
+    "max_output_tokens": 8192,
     "api_key": "none",
 }
 CLINE_ENTRY = {"type": "streamableHttp", "url": "https://mcprack.example.com/proxy/mcp/aggregate/T", "disabled": False}
@@ -34,6 +36,13 @@ def test_fetch_agent_returns_validated_llm(mcprack):
     assert mcprack.hits[0] == {"path": "/api/v1/me/agent", "authorization": "Bearer tok"}
 
 
+def test_fetch_agent_from_an_older_mcprack_has_no_budget(mcprack):
+    old = {k: v for k, v in LLM.items() if not k.startswith("max_")}
+    _agent(mcprack, {"recommended_client": "cline", "llm": old})
+    llm = fetch_agent(mcprack.url, "tok")["llm"]
+    assert llm["context_window"] == 65536 and llm["max_input_tokens"] is None and llm["max_output_tokens"] is None
+
+
 def test_fetch_agent_without_llm(mcprack):
     _agent(mcprack, {"recommended_client": "cline", "llm": None})
     assert fetch_agent(mcprack.url, "tok")["llm"] is None
@@ -53,6 +62,11 @@ def test_fetch_agent_without_llm(mcprack):
         ("context_window", "65536"),
         ("context_window", True),
         ("context_window", -1),
+        ("max_input_tokens", "32768"),
+        ("max_input_tokens", 0),
+        ("max_input_tokens", 70000),  # above the window
+        ("max_output_tokens", False),
+        ("max_output_tokens", 1.5),
     ],
 )
 def test_fetch_agent_refuses_unusable_llm_fields(mcprack, field, value):

@@ -144,7 +144,8 @@ def fetch_agent(
     Returns {"recommended_client": str, "llm": dict | None}. The LLM fields are
     validated (they end up in the client's settings): `base_url` an absolute
     http(s) URL without credentials, `model`/`provider` single-line printable
-    text, `context_window` a positive int or None. A mcprack older than this
+    text, `context_window`, `max_input_tokens` and `max_output_tokens`
+    positive ints or None (the budgets never above the window). A mcprack older than this
     endpoint answers 404 - reported as McprackApiError with status 404."""
     payload = _api_get(base_url, token, "/api/v1/me/agent", what="agent", timeout=timeout, allow_insecure=allow_insecure)
     data = payload.get("data") if isinstance(payload, dict) else None
@@ -173,9 +174,16 @@ def fetch_agent(
     provider = llm.get("provider", "openai-compatible")
     if not isinstance(provider, str) or not _PROVIDER.fullmatch(provider):
         raise McprackApiError("mcprack API sent an unusable llm.provider")
-    context = llm.get("context_window")
-    if context is not None and (not isinstance(context, int) or isinstance(context, bool) or not 0 < context < 10_000_000):
-        raise McprackApiError("mcprack API sent an unusable llm.context_window")
+    tokens = {}
+    for key in ("context_window", "max_input_tokens", "max_output_tokens"):
+        value = llm.get(key)  # absent from a mcprack older than the budget: None
+        if value is not None and (not isinstance(value, int) or isinstance(value, bool) or not 0 < value < 10_000_000):
+            raise McprackApiError(f"mcprack API sent an unusable llm.{key}")
+        tokens[key] = value
+    context = tokens["context_window"]
+    for key in ("max_input_tokens", "max_output_tokens"):
+        if tokens[key] is not None and context is not None and tokens[key] > context:
+            raise McprackApiError(f"mcprack API sent an unusable llm.{key}")
     return {
         "recommended_client": client,
         "llm": {
@@ -184,5 +192,7 @@ def fetch_agent(
             "model": llm["model"],
             "api_key": llm["api_key"],
             "context_window": context,
+            "max_input_tokens": tokens["max_input_tokens"],
+            "max_output_tokens": tokens["max_output_tokens"],
         },
     }
