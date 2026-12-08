@@ -72,6 +72,11 @@ def build_parser(
         default=None,
         help="Override the target client config path",
     )
+    sync.add_argument(
+        "--preset",
+        default=None,
+        help="Switch this mcprack server group (id or name) on; the other group entries stay off",
+    )
     if extend_sync_parser is not None:
         extend_sync_parser(sync)
 
@@ -164,7 +169,8 @@ def run_cli(
 
     try:
         remote = fetch_client_config(
-            settings.url, settings.token, api_client, allow_insecure=settings.allow_insecure
+            settings.url, settings.token, api_client, allow_insecure=settings.allow_insecure,
+            preset=getattr(args, "preset", None),
         )
     except McprackApiError as exc:
         print(str(exc), file=sys.stderr)

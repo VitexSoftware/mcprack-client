@@ -6,6 +6,7 @@ import json
 import re
 import urllib.error
 import urllib.request
+import urllib.parse
 from typing import Any
 
 from .validate import transport_is_acceptable
@@ -105,8 +106,10 @@ def fetch_client_config(
     *,
     timeout: float = 30.0,
     allow_insecure: bool = False,
+    preset: str | None = None,
 ) -> dict[str, Any]:
     """Return the rendered client config object (not the API envelope).
+    `preset` (a server group id or name) switches that group on.
 
     Expected API response shape:
         {"ok": true, "data": {"filename": "...", "config": {...}}}
@@ -114,7 +117,9 @@ def fetch_client_config(
     if not _CLIENT_NAME.fullmatch(client):
         raise McprackApiError(f"invalid client name {client!r}")
     payload = _api_get(
-        base_url, token, f"/api/v1/me/config/{client}", what=client, timeout=timeout, allow_insecure=allow_insecure
+        base_url, token,
+        f"/api/v1/me/config/{client}" + (f"?preset={urllib.parse.quote(preset, safe='')}" if preset else ""),
+        what=client, timeout=timeout, allow_insecure=allow_insecure
     )
 
     data = payload.get("data") if isinstance(payload, dict) else None
