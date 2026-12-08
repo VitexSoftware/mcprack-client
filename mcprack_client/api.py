@@ -46,9 +46,12 @@ def _api_get(
     what: str,
     timeout: float = 30.0,
     allow_insecure: bool = False,
+    method: str = "GET",
+    body: Any = None,
 ) -> Any:
-    """GET `path` on mcprack with the API token and return the decoded JSON.
-    Token only over https/loopback, redirects never followed, size-limited."""
+    """GET (or `method` with a JSON `body`) `path` on mcprack with the API
+    token and return the decoded JSON. Token only over https/loopback,
+    redirects never followed, size-limited."""
     if not transport_is_acceptable(base_url, allow_insecure=allow_insecure):
         raise McprackApiError(
             "refusing to send the API token over plain http (it would cross the network in clear text): "
@@ -61,8 +64,10 @@ def _api_get(
             "Accept": "application/json",
             "Authorization": f"Bearer {token}",
             "User-Agent": "mcprack-client/1.0",
+            **({"Content-Type": "application/json"} if body is not None else {}),
         },
-        method="GET",
+        data=json.dumps(body).encode() if body is not None else None,
+        method=method,
     )
     try:
         with urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout) as response:
@@ -167,32 +172,131 @@ def fetch_agent(
     llm_url = llm.get("base_url")
     if not isinstance(llm_url, str) or origin_of(llm_url) is None or urlsplit(llm_url).username or "${" in llm_url:
         raise McprackApiError("mcprack API sent an unusable llm.base_url")
+    gateway = llm.get("gateway") is True
     for key in ("model", "api_key"):
         value = llm.get(key)
+        if key == "api_key" and gateway and value is None:
+            continue  # the LLM gateway: every client mints its own key (create_llm_key)
         if not isinstance(value, str) or not _LLM_TEXT.fullmatch(value):
             raise McprackApiError(f"mcprack API sent an unusable llm.{key}")
     provider = llm.get("provider", "openai-compatible")
     if not isinstance(provider, str) or not _PROVIDER.fullmatch(provider):
         raise McprackApiError("mcprack API sent an unusable llm.provider")
-    tokens = {}
-    for key in ("context_window", "max_input_tokens", "max_output_tokens"):
-        value = llm.get(key)  # absent from a mcprack older than the budget: None
-        if value is not None and (not isinstance(value, int) or isinstance(value, bool) or not 0 < value < 10_000_000):
-            raise McprackApiError(f"mcprack API sent an unusable llm.{key}")
-        tokens[key] = value
-    context = tokens["context_window"]
-    for key in ("max_input_tokens", "max_output_tokens"):
-        if tokens[key] is not None and context is not None and tokens[key] > context:
-            raise McprackApiError(f"mcprack API sent an unusable llm.{key}")
+    tokens = _token_budget(llm, "llm")
+    models = llm.get("models")
+    if models is not None:
+        if not isinstance(models, list) or len(models) > 200:
+            raise McprackApiError("mcprack API sent an unusable llm.models")
+        models = [_model_entry(entry, index) for index, entry in enumerate(models)]
     return {
         "recommended_client": client,
         "llm": {
             "provider": provider,
             "base_url": llm_url.strip(),
             "model": llm["model"],
-            "api_key": llm["api_key"],
-            "context_window": context,
+            "api_key": llm.get("api_key"),
+            "gateway": gateway,
+            "context_window": tokens["context_window"],
             "max_input_tokens": tokens["max_input_tokens"],
             "max_output_tokens": tokens["max_output_tokens"],
+            "pricing": _pricing(llm.get("pricing"), "llm.pricing"),
+            "models": models or [],
         },
     }
+
+
+def _token_budget(entry: dict[str, Any], where: str) -> dict[str, int | None]:
+    """context_window / max_input_tokens / max_output_tokens: positive ints or
+    None, the budgets never above the window."""
+    tokens = {}
+    for key in ("context_window", "max_input_tokens", "max_output_tokens"):
+        value = entry.get(key)  # absent from a mcprack older than the budget: None
+        if value is not None and (not isinstance(value, int) or isinstance(value, bool) or not 0 < value < 10_000_000):
+            raise McprackApiError(f"mcprack API sent an unusable {where}.{key}")
+        tokens[key] = value
+    context = tokens["context_window"]
+    for key in ("max_input_tokens", "max_output_tokens"):
+        if tokens[key] is not None and context is not None and tokens[key] > context:
+            raise McprackApiError(f"mcprack API sent an unusable {where}.{key}")
+    return tokens
+
+
+_PRICE_KEYS = ("input", "output", "cacheRead", "cacheWrite")
+
+
+def _pricing(value: Any, where: str) -> dict[str, float] | None:
+    """Prices per million tokens: finite, non-negative, bounded numbers.
+    None when mcprack sends none (older versions)."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise McprackApiError(f"mcprack API sent an unusable {where}")
+    prices = {}
+    for key in _PRICE_KEYS:
+        number = value.get(key, 0)
+        if isinstance(number, bool) or not isinstance(number, (int, float)) or not 0 <= number <= 1_000_000:
+            raise McprackApiError(f"mcprack API sent an unusable {where}.{key}")
+        prices[key] = float(number)
+    return prices
+
+
+def _model_entry(entry: Any, index: int) -> dict[str, Any]:
+    where = f"llm.models[{index}]"
+    if not isinstance(entry, dict):
+        raise McprackApiError(f"mcprack API sent an unusable {where}")
+    model_id = entry.get("id")
+    if not isinstance(model_id, str) or not _LLM_TEXT.fullmatch(model_id):
+        raise McprackApiError(f"mcprack API sent an unusable {where}.id")
+    name = entry.get("name")
+    if name is not None and (not isinstance(name, str) or not _LLM_TEXT.fullmatch(name)):
+        name = None
+    return {
+        "id": model_id,
+        "name": name,
+        "supports_vision": entry.get("supports_vision") is True,
+        "default": entry.get("default") is True,
+        "pricing": _pricing(entry.get("pricing"), f"{where}.pricing"),
+        **_token_budget(entry, where),
+    }
+
+
+_KEY = re.compile(r"[A-Za-z0-9_.~+/=-]{16,512}")
+
+
+def create_llm_key(
+    base_url: str,
+    token: str,
+    *,
+    client: str,
+    host: str = "",
+    timeout: float = 30.0,
+    allow_insecure: bool = False,
+) -> dict[str, Any]:
+    """`POST /api/v1/me/llm-key`: mint this installation's own key for the
+    mcprack LLM gateway (scope llm:access; a previous key of the same client and
+    host is revoked). Returns {"token", "base_url", "expires_at"}."""
+    payload = _api_get(
+        base_url, token, "/api/v1/me/llm-key", what="LLM key", timeout=timeout,
+        allow_insecure=allow_insecure, method="POST", body={"client": client, "host": host},
+    )
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict) or not isinstance(data.get("token"), str) or not _KEY.fullmatch(data["token"]):
+        raise McprackApiError("mcprack API sent an unusable LLM key")
+    return {"token": data["token"], "base_url": data.get("base_url"), "expires_at": data.get("expires_at")}
+
+
+def llm_key_works(
+    llm_base_url: str,
+    key: str,
+    *,
+    timeout: float = 30.0,
+    allow_insecure: bool = False,
+) -> bool:
+    """True when `key` is accepted by the LLM gateway (GET <base>/models)."""
+    try:
+        _api_get(llm_base_url, key, "/models", what="LLM models", timeout=timeout, allow_insecure=allow_insecure)
+    except McprackApiError as exc:
+        if exc.status in (401, 403):
+            return False
+        raise
+    return True

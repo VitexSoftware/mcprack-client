@@ -1,3 +1,11 @@
+mcprack-client (1.2.0-1) UNRELEASED; urgency=medium
+
+  * fetch_agent(): LLM pricing and the list of models of the mcprack LLM
+    gateway (validated); api_key may be null with the gateway (spoje#20477).
+  * create_llm_key() (POST /api/v1/me/llm-key) and llm_key_works().
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Mon, 07 Dec 2026 17:49:03 +0100
+
 mcprack-client (1.1.0-1) UNRELEASED; urgency=medium
 
   * Add fetch_agent() for GET /api/v1/me/agent (recommended client + LLM).

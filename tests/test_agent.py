@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from mcprack_client.api import McprackApiError, fetch_agent
+from mcprack_client.api import McprackApiError, create_llm_key, fetch_agent, llm_key_works
 from mcprack_client.merge import merge_mcp_config
 from mcprack_client.validate import UnsafeConfigError, validate_remote_config
 
@@ -32,8 +32,59 @@ def test_fetch_agent_returns_validated_llm(mcprack):
 
     agent = fetch_agent(mcprack.url, "tok")
 
-    assert agent == {"recommended_client": "cline", "llm": LLM}
+    assert agent == {"recommended_client": "cline",
+                     "llm": {**LLM, "gateway": False, "pricing": None, "models": []}}
     assert mcprack.hits[0] == {"path": "/api/v1/me/agent", "authorization": "Bearer tok"}
+
+
+GATEWAY_LLM = {
+    "provider": "openai-compatible",
+    "base_url": "https://mcprack.example.com/llm/v1",
+    "model": "qwen3.5-27b",
+    "context_window": 32768,
+    "max_input_tokens": 16384,
+    "max_output_tokens": 4096,
+    "api_key": None,
+    "api_key_endpoint": "/api/v1/me/llm-key",
+    "gateway": True,
+    "pricing": {"input": 0.6, "output": 11.0, "cacheRead": 0.06, "cacheWrite": 0, "currency": "USD"},
+    "models": [
+        {"id": "qwen3.5-27b", "name": "Qwen3.5 27B", "default": True, "context_window": 32768,
+         "max_input_tokens": 16384, "max_output_tokens": 4096,
+         "pricing": {"input": 0.6, "output": 11.0, "cacheRead": 0.06, "cacheWrite": 0}},
+        {"id": "qwen3.5-9b", "context_window": 131072, "pricing": {"input": 0.1, "output": 2}},
+    ],
+}
+
+
+def test_fetch_agent_gateway_with_models_and_prices(mcprack):
+    _agent(mcprack, {"recommended_client": "cline", "llm": GATEWAY_LLM})
+    llm = fetch_agent(mcprack.url, "tok")["llm"]
+    assert llm["gateway"] is True and llm["api_key"] is None
+    assert llm["pricing"] == {"input": 0.6, "output": 11.0, "cacheRead": 0.06, "cacheWrite": 0.0}
+    assert [m["id"] for m in llm["models"]] == ["qwen3.5-27b", "qwen3.5-9b"]
+    assert llm["models"][1]["pricing"] == {"input": 0.1, "output": 2.0, "cacheRead": 0.0, "cacheWrite": 0.0}
+    assert llm["models"][1]["max_input_tokens"] is None
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"pricing": {"input": -1}},
+        {"pricing": {"output": "1"}},
+        {"pricing": {"input": float("inf")}},
+        {"pricing": "cheap"},
+        {"models": "all"},
+        {"models": [{"id": "m\nx"}]},
+        {"models": [{"id": "ok", "pricing": {"input": True}}]},
+        {"models": [{"id": "ok", "context_window": 10, "max_input_tokens": 20}]},
+        {"gateway": False},  # no key without the gateway is not acceptable
+    ],
+)
+def test_fetch_agent_gateway_rejects_bad_values(mcprack, patch):
+    _agent(mcprack, {"recommended_client": "cline", "llm": {**GATEWAY_LLM, **patch}})
+    with pytest.raises(McprackApiError):
+        fetch_agent(mcprack.url, "tok")
 
 
 def test_fetch_agent_from_an_older_mcprack_has_no_budget(mcprack):
@@ -141,3 +192,31 @@ def test_a_users_own_same_named_server_lends_no_approvals():
     result = merge_mcp_config(existing, {"mcpServers": {"mcprack": CLINE_ENTRY}}, servers_key="mcpServers",
                               previously_managed=[], keep_local_keys=frozenset({"autoApprove"}))
     assert "autoApprove" not in result.config["mcpServers"]["mcprack"]
+
+
+# --- LLM gateway key ---------------------------------------------------------------------------
+
+
+def test_create_llm_key_posts_client_and_host(mcprack):
+    mcprack.status = 201
+    mcprack.raw = json.dumps({"data": {"token": "mcpk_" + "a" * 43, "base_url": "https://m/llm/v1"}}).encode()
+    key = create_llm_key(mcprack.url, "tok", client="cline", host="pc1")
+    assert key["token"] == "mcpk_" + "a" * 43
+    assert mcprack.hits[0]["method"] == "POST"
+    assert mcprack.hits[0]["path"] == "/api/v1/me/llm-key"
+    assert mcprack.hits[0]["body"] == {"client": "cline", "host": "pc1"}
+
+
+def test_create_llm_key_rejects_odd_token(mcprack):
+    mcprack.status = 201
+    mcprack.raw = json.dumps({"data": {"token": "short\n"}}).encode()
+    with pytest.raises(McprackApiError):
+        create_llm_key(mcprack.url, "tok", client="cline")
+
+
+def test_llm_key_works(mcprack):
+    mcprack.raw = json.dumps({"object": "list", "data": []}).encode()
+    assert llm_key_works(mcprack.url + "/llm/v1", "k") is True
+    assert mcprack.hits[0]["path"] == "/llm/v1/models"
+    mcprack.status = 401
+    assert llm_key_works(mcprack.url + "/llm/v1", "k") is False

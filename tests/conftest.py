@@ -51,6 +51,16 @@ class FakeMcprack:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                outer.hits.append({"path": self.path, "authorization": self.headers.get("Authorization"),
+                                   "method": "POST", "body": json.loads(self.rfile.read(length) or b"null")})
+                body = outer.raw if outer.raw is not None else b"{}"
+                self.send_response(outer.status)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
