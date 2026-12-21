@@ -33,3 +33,18 @@ def test_format_hooks_replace_json(tmp_path, monkeypatch):
     assert target.read_text() == "own format"
     assert written["keep"] is True
     assert written["servers"]["one"]["type"] == "http"
+
+
+def test_auth_and_preset_are_sent_as_query(monkeypatch):
+    from mcprack_client import api
+
+    paths = []
+
+    def fake_get(base_url, token, path, **kwargs):
+        paths.append(path)
+        return {"data": {"config": {}}}
+
+    monkeypatch.setattr(api, "_api_get", fake_get)
+    api.fetch_client_config("https://m.example", "t", "hermes", preset="a b", auth="token")
+    api.fetch_client_config("https://m.example", "t", "hermes")
+    assert paths == ["/api/v1/me/config/hermes?preset=a%20b&auth=token", "/api/v1/me/config/hermes"]

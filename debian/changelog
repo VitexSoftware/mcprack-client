@@ -1,3 +1,12 @@
+mcprack-client (1.5.0-1) UNRELEASED; urgency=medium
+
+  * run_cli(auth=...) / fetch_client_config(auth=...): ask an OAuth instance
+    for token headers (mcprack-sync-hermes, vitex#360).
+  * Keep the local headers/auth of a managed server when mcprack sends none
+    for the same address (OAuth instances).
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Mon, 21 Dec 2026 13:00:00 +0100
+
 mcprack-client (1.4.0-1) UNRELEASED; urgency=medium
 
   * Refuse header values starting with "!" (oh-my-pi runs them as commands);

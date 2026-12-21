@@ -30,6 +30,10 @@ def _server_map_from_remote(remote: dict[str, Any], servers_key: str) -> dict[st
     return {}
 
 
+# Credential settings that survive a sync while the server sends none of its own.
+LOCAL_CREDENTIALS = ("headers", "auth", "oauth")
+
+
 def merge_mcp_config(
     existing: dict[str, Any] | None,
     remote: dict[str, Any],
@@ -81,6 +85,11 @@ def merge_mcp_config(
         # to whatever mcprack now sends under that name.
         if keep and name in previous and isinstance(old, dict) and isinstance(entry, dict):
             entry = {**entry, **{key: old[key] for key in keep if key in old}}
+        # An instance with OAuth sends no credentials at all. What the user (or
+        # the client, after its own login) added to that same address stays.
+        if (name in previous and isinstance(old, dict) and isinstance(entry, dict)
+                and "headers" not in entry and old.get("url") and old.get("url") == entry.get("url")):
+            entry = {**entry, **{key: old[key] for key in LOCAL_CREDENTIALS if key in old and key not in entry}}
         if name not in local_servers:
             added.append(name)
         elif local_servers[name] != entry:

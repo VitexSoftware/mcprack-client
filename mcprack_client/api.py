@@ -107,18 +107,23 @@ def fetch_client_config(
     timeout: float = 30.0,
     allow_insecure: bool = False,
     preset: str | None = None,
+    auth: str | None = None,
 ) -> dict[str, Any]:
     """Return the rendered client config object (not the API envelope).
     `preset` (a server group id or name) switches that group on.
+    `auth="token"` asks for the Authorization header even when the instance
+    has OAuth on (it leaves the header out otherwise).
 
     Expected API response shape:
         {"ok": true, "data": {"filename": "...", "config": {...}}}
     """
     if not _CLIENT_NAME.fullmatch(client):
         raise McprackApiError(f"invalid client name {client!r}")
+    query = urllib.parse.urlencode({k: v for k, v in (("preset", preset), ("auth", auth)) if v},
+                                   quote_via=urllib.parse.quote)
     payload = _api_get(
         base_url, token,
-        f"/api/v1/me/config/{client}" + (f"?preset={urllib.parse.quote(preset, safe='')}" if preset else ""),
+        f"/api/v1/me/config/{client}" + (f"?{query}" if query else ""),
         what=client, timeout=timeout, allow_insecure=allow_insecure
     )
 

@@ -125,6 +125,7 @@ def run_cli(
     write_config: Callable[[Path, dict[str, Any], Any], None] | None = None,
     prepare_remote: Callable[[dict[str, Any], Any], dict[str, Any]] | None = None,
     strict_header_values: bool = False,
+    auth: str | None = None,
 ) -> int:
     """The configure / sync / status command line of a client wrapper.
 
@@ -187,7 +188,7 @@ def run_cli(
     try:
         remote = fetch_client_config(
             settings.url, settings.token, api_client, allow_insecure=settings.allow_insecure,
-            preset=getattr(args, "preset", None),
+            preset=getattr(args, "preset", None), auth=auth,
         )
     except McprackApiError as exc:
         print(str(exc), file=sys.stderr)
