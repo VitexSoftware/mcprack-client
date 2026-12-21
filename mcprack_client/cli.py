@@ -121,7 +121,23 @@ def run_cli(
     extend_sync_parser: Callable[[argparse.ArgumentParser], None] | None = None,
     transform_remote: Callable[[dict[str, Any], Any], dict[str, Any]] | None = None,
     after_sync: Callable[[argparse.Namespace, Any], int] | None = None,
+    load_config: Callable[[Path], dict[str, Any]] | None = None,
+    write_config: Callable[[Path, dict[str, Any], Any], None] | None = None,
+    prepare_remote: Callable[[dict[str, Any], Any], dict[str, Any]] | None = None,
 ) -> int:
+    """The configure / sync / status command line of a client wrapper.
+
+    For a client whose config is not JSON: `load_config(path)` returns its
+    content as a dict ({} when missing, ValueError when unreadable) and
+    `write_config(path, data, signature)` replaces it, raising
+    ConcurrentModification when the file no longer matches `signature`.
+    `prepare_remote(remote, settings)` adapts the answer *before* it is
+    validated; `transform_remote` changes it after."""
+    if load_config is None:
+        load_config = load_json_file
+    if write_config is None:
+        def write_config(path: Path, data: dict[str, Any], signature: Any) -> None:
+            atomic_write_json(path, data, backup=True, expect_signature=signature)
     parser = build_parser(prog, description, extend_sync_parser)
     args = parser.parse_args(argv)
 
@@ -176,6 +192,9 @@ def run_cli(
         print(str(exc), file=sys.stderr)
         return 1
 
+    if prepare_remote is not None:
+        remote = prepare_remote(remote, settings)
+
     # Nothing from the answer is written until every entry has passed: an entry
     # that would make the client run a program, or talk to another host, is a
     # reason to stop - not to skip that one entry and carry on trusting the rest.
@@ -200,7 +219,7 @@ def run_cli(
 
     def read_and_merge():
         signature = file_signature(config_path)
-        existing = load_json_file(config_path)
+        existing = load_config(config_path)
         return signature, merge_mcp_config(
             existing,
             remote,
@@ -239,7 +258,7 @@ def run_cli(
         # moved under us, merge again onto what is there now.
         for _attempt in range(3):
             try:
-                atomic_write_json(config_path, result.config, backup=True, expect_signature=signature)
+                write_config(config_path, result.config, signature)
                 break
             except ConcurrentModification:
                 try:

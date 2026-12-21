@@ -45,6 +45,21 @@ def atomic_write_json(
     backup: bool = True,
     expect_signature: Any = _UNSET,
 ) -> None:
+    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    atomic_write_text(path, text, backup=backup, expect_signature=expect_signature)
+
+
+def atomic_write_text(
+    path: Path,
+    text: str,
+    *,
+    backup: bool = True,
+    expect_signature: Any = _UNSET,
+) -> None:
+    """Replace `path` with `text` atomically. A new file is 0600, an existing one
+    keeps its permissions; `backup` leaves a private .bak of the previous
+    content. With `expect_signature` (see file_signature) the file is only
+    replaced if it did not change meanwhile (ConcurrentModification)."""
     # Write to what the path points at: replacing a symlink (dotfile managers
     # link ~/.claude.json) would silently turn it into a regular file.
     path = Path(os.path.realpath(path))
@@ -59,7 +74,6 @@ def atomic_write_json(
             os.fchmod(handle.fileno(), 0o600)
             handle.write(path.read_text(encoding="utf-8"))
 
-    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     fd, tmp_name = tempfile.mkstemp(
         dir=str(path.parent),
         prefix=f".{path.name}.",

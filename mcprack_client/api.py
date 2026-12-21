@@ -139,6 +139,14 @@ def fetch_client_config(
 
 # What a model id / provider id may look like: printable, single line, bounded.
 _LLM_TEXT = re.compile(r"[\x21-\x7e][\x20-\x7e]{0,255}")
+
+
+def _is_llm_text(value: Any) -> bool:
+    """One printable line without `${`: some clients (Hermes) expand variables in
+    their settings, so a model named `${SOME_API_KEY}` would send that secret on."""
+    return isinstance(value, str) and _LLM_TEXT.fullmatch(value) is not None and "${" not in value
+
+
 _PROVIDER = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
 
@@ -182,7 +190,7 @@ def fetch_agent(
         value = llm.get(key)
         if key == "api_key" and gateway and value is None:
             continue  # the LLM gateway: every client mints its own key (create_llm_key)
-        if not isinstance(value, str) or not _LLM_TEXT.fullmatch(value):
+        if not _is_llm_text(value):
             raise McprackApiError(f"mcprack API sent an unusable llm.{key}")
     provider = llm.get("provider", "openai-compatible")
     if not isinstance(provider, str) or not _PROVIDER.fullmatch(provider):
@@ -250,10 +258,10 @@ def _model_entry(entry: Any, index: int) -> dict[str, Any]:
     if not isinstance(entry, dict):
         raise McprackApiError(f"mcprack API sent an unusable {where}")
     model_id = entry.get("id")
-    if not isinstance(model_id, str) or not _LLM_TEXT.fullmatch(model_id):
+    if not _is_llm_text(model_id):
         raise McprackApiError(f"mcprack API sent an unusable {where}.id")
     name = entry.get("name")
-    if name is not None and (not isinstance(name, str) or not _LLM_TEXT.fullmatch(name)):
+    if name is not None and not _is_llm_text(name):
         name = None
     return {
         "id": model_id,
