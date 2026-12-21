@@ -32,6 +32,23 @@ Create a personal API token in the mcprack web UI (user menu → API tokens).
 `mcprack-sync-* configure --url … --token-file FILE` (or the hidden prompt) stores
 it without putting it on the command line, where `ps` would show it.
 
+## Agent Skills
+
+A wrapper also writes the skills the user selected in mcprack into the client's
+own skills directory (`sync --no-skills` turns that off, `--skills-dir PATH`
+overrides the directory).
+
+- Only directories carrying the `.mcprack-managed` marker are replaced or
+  removed. Your own skill (or symlink) with the same name is kept and reported
+  as `conflict (kept local)`.
+- By default only texts are synced. Scripts, and a `SKILL.md` that makes the
+  agent run programs by itself (`hooks`, `allowed-tools`, ``!`command` ``),
+  arrive only after `configure --allow-skill-scripts`. That lets mcprack put
+  programs on this machine - allow it only for an instance you trust that far.
+- Every bundle is checked (ids, paths, sizes, checksums). One bad file and no
+  skill is written (exit status 3).
+- Skills are instructions your agent follows, scripts or not.
+
 ## What is accepted from the server, and what is not
 
 The sync tools write mcprack's answer into your own client configuration

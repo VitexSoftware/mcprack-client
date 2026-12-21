@@ -30,6 +30,8 @@ class ClientSettings:
     trusted_origins: tuple[str, ...] = ()
     # Send the token over plain http to a host that is not loopback.
     allow_insecure: bool = False
+    # Sync the scripts of Agent Skills, not only their texts.
+    allow_skill_scripts: bool = False
 
     def ok(self) -> bool:
         return bool(self.url.strip() and self.token.strip())
@@ -71,7 +73,8 @@ def load_settings(
             merged.update(parsed)
             sources.append(f"{label}:{path}")
 
-    for key in ("MCPRACK_URL", "MCPRACK_TOKEN", "MCPRACK_TRUSTED_ORIGINS", "MCPRACK_ALLOW_INSECURE"):
+    for key in ("MCPRACK_URL", "MCPRACK_TOKEN", "MCPRACK_TRUSTED_ORIGINS", "MCPRACK_ALLOW_INSECURE",
+                "MCPRACK_ALLOW_SKILL_SCRIPTS"):
         if key in environ and environ[key].strip():
             merged[key] = environ[key].strip()
             if "env" not in sources:
@@ -85,6 +88,7 @@ def load_settings(
             item.strip().rstrip("/") for item in (merged.get("MCPRACK_TRUSTED_ORIGINS") or "").split(",") if item.strip()
         ),
         allow_insecure=(merged.get("MCPRACK_ALLOW_INSECURE") or "").strip().lower() in {"1", "true", "yes", "on"},
+        allow_skill_scripts=(merged.get("MCPRACK_ALLOW_SKILL_SCRIPTS") or "").strip().lower() in {"1", "true", "yes", "on"},
     )
 
 
@@ -95,6 +99,7 @@ def save_settings(
     path: Path | None = None,
     trusted_origins: tuple[str, ...] = (),
     allow_insecure: bool = False,
+    allow_skill_scripts: bool = False,
 ) -> Path:
     """Write user settings file (0600). Creates parent dirs as needed."""
     target = path if path is not None else default_user_config_path()
@@ -108,6 +113,8 @@ def save_settings(
         lines.append(f"MCPRACK_TRUSTED_ORIGINS={','.join(trusted_origins)}")
     if allow_insecure:
         lines.append("MCPRACK_ALLOW_INSECURE=1")
+    if allow_skill_scripts:
+        lines.append("MCPRACK_ALLOW_SKILL_SCRIPTS=1")
     # Created 0600 from the start - not written with the umask's mode and
     # tightened afterwards, which leaves the token readable for a moment.
     fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

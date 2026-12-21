@@ -1,3 +1,11 @@
+mcprack-client (1.6.0-1) UNRELEASED; urgency=medium
+
+  * Sync Agent Skills: run_cli(resolve_skills_dir=...), sync --no-skills and
+    --skills-dir, configure --allow-skill-scripts.
+  * Skills are synced even when no MCP server is selected (404 no_config).
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Mon, 21 Dec 2026 17:00:00 +0100
+
 mcprack-client (1.5.0-1) UNRELEASED; urgency=medium
 
   * run_cli(auth=...) / fetch_client_config(auth=...): ask an OAuth instance

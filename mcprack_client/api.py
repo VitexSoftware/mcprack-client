@@ -9,7 +9,7 @@ import urllib.request
 import urllib.parse
 from typing import Any
 
-from .validate import transport_is_acceptable
+from .validate import SKILL_ID, transport_is_acceptable
 
 # A rendered client config is a few kilobytes. A server (or whoever sits on the
 # path) that answers with gigabytes should not be able to exhaust the memory of
@@ -318,3 +318,52 @@ def llm_key_works(
             return False
         raise
     return True
+
+
+MAX_SKILLS = 200
+
+
+def fetch_skills(
+    base_url: str,
+    token: str,
+    *,
+    scripts: bool = False,
+    timeout: float = 30.0,
+    allow_insecure: bool = False,
+) -> list[dict[str, Any]]:
+    """`GET /api/v1/me/skills`: [{"id", "has_scripts"}] of the user's selected
+    skills. A mcprack older than skills answers 404 (McprackApiError.status)."""
+    payload = _api_get(
+        base_url, token, "/api/v1/me/skills" + ("?scripts=1" if scripts else ""),
+        what="skills", timeout=timeout, allow_insecure=allow_insecure,
+    )
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list) or len(data) > MAX_SKILLS:
+        raise McprackApiError("mcprack API sent an unusable list of skills")
+    skills: dict[str, dict[str, Any]] = {}
+    for entry in data:
+        skill_id = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(skill_id, str) or not SKILL_ID.fullmatch(skill_id):
+            raise McprackApiError("mcprack API sent a skill with an unusable id")
+        skills[skill_id] = {"id": skill_id, "has_scripts": entry.get("has_scripts") is True}
+    return list(skills.values())
+
+
+def fetch_skill_bundle(
+    base_url: str,
+    token: str,
+    skill_id: str,
+    *,
+    scripts: bool = False,
+    timeout: float = 30.0,
+    allow_insecure: bool = False,
+) -> Any:
+    """`GET /api/v1/me/skills/<id>`: the files of one skill, unvalidated - pass
+    it to validate_skill_bundle() before using anything in it."""
+    if not SKILL_ID.fullmatch(skill_id):
+        raise McprackApiError(f"invalid skill id {skill_id!r}")
+    payload = _api_get(
+        base_url, token, f"/api/v1/me/skills/{skill_id}" + ("?scripts=1" if scripts else ""),
+        what=f"skill {skill_id}", timeout=timeout, allow_insecure=allow_insecure,
+    )
+    return payload.get("data") if isinstance(payload, dict) else None

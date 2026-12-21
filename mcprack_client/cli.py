@@ -11,15 +11,18 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from .api import McprackApiError, fetch_client_config
+from .api import McprackApiError, fetch_client_config, fetch_skill_bundle, fetch_skills
 from .config import load_settings, save_settings
 from .merge import merge_mcp_config
 from .paths import managed_state_path
-from .validate import UnsafeConfigError, validate_remote_config
+from .skills import sync_skills
+from .validate import UnsafeConfigError, validate_remote_config, validate_skill_bundle
 from .write import ConcurrentModification, atomic_write_json, file_signature, load_json_file
 
 
 ResolvePath = Callable[[], Path]
+# Where the client looks for Agent Skills; None when it has no such directory.
+ResolveSkillsDir = Callable[[], "Path | None"]
 # Wrapper hooks (all optional):
 #   extend_sync_parser(parser)            - add client-specific `sync` options
 #   transform_remote(remote, settings)    - adjust the *validated* answer before
@@ -51,6 +54,98 @@ def _save_managed(tool: str, names: list[str], config_path: Path) -> None:
     atomic_write_json(path, payload, backup=False)
 
 
+def managed_skills(tool: str, target: Path) -> list[str]:
+    """Names of the skills `tool` manages in `target`."""
+    return _skills_state(tool).get(str(target), [])
+
+
+def _skills_state(tool: str) -> dict[str, list[str]]:
+    """Managed skill names per skills directory (--skills-dir can differ)."""
+    try:
+        data = json.loads(managed_state_path(f"{tool}-skills").read_text(encoding="utf-8"))
+        return {str(k): [str(n) for n in v] for k, v in data["dirs"].items() if isinstance(v, list)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def skills_without_servers(
+    error: McprackApiError, tool: str, target: Path, settings: Any, *, dry_run: bool
+) -> int | None:
+    """Sync the skills of a user who has selected no MCP server.
+
+    mcprack answers the config request of such a user with 404 no_config, which
+    must not keep the skills back. Returns the exit code, or None when this is
+    another error or there is no skill to sync or remove - the error stands."""
+    if error.status != 404 or '"no_config"' not in str(error):
+        return None
+    previous = managed_skills(tool, target)
+    try:
+        listed = fetch_skills(
+            settings.url, settings.token,
+            scripts=settings.allow_skill_scripts, allow_insecure=settings.allow_insecure,
+        )
+    except (McprackApiError, UnsafeConfigError):
+        return None
+    if not listed and not previous:
+        return None
+    print("remote:    no MCP server selected - syncing skills only")
+    return run_skills_sync(tool, target, settings, dry_run=dry_run)
+
+
+def run_skills_sync(tool: str, target: Path, settings: Any, *, dry_run: bool) -> int:
+    """Fetch, check and write the selected skills; returns the exit code.
+
+    For wrappers with their own command line; run_cli calls it itself."""
+    scripts = settings.allow_skill_scripts
+    options = {"scripts": scripts, "allow_insecure": settings.allow_insecure}
+    state = _skills_state(tool)
+    previous = state.get(str(target), [])
+    listed = None
+    try:
+        listed = fetch_skills(settings.url, settings.token, **options)
+        bundles = []
+        for skill in listed:
+            bundle = fetch_skill_bundle(settings.url, settings.token, skill["id"], **options)
+            validate_skill_bundle(bundle, skill_id=skill["id"], allow_scripts=scripts)
+            bundles.append(bundle)
+    except McprackApiError as exc:
+        if exc.status == 404 and listed is None:
+            print("skills:    not offered by this mcprack")
+            return 0
+        print(f"skills:    not synced: {exc}", file=sys.stderr)
+        return 1
+    except UnsafeConfigError as exc:
+        print(f"refusing the skills from {settings.url} - no skill was written:", file=sys.stderr)
+        for problem in exc.problems:
+            print(f"  - {problem}", file=sys.stderr)
+        return 3
+
+    if not listed and not previous:
+        return 0
+    try:
+        result = sync_skills(target, bundles, previously_managed=previous, url=settings.url, dry_run=dry_run)
+        if not dry_run:
+            state[str(target)] = result.managed_names
+            atomic_write_json(managed_state_path(f"{tool}-skills"), {"dirs": state}, backup=False)
+    except OSError as exc:
+        print(f"skills:    cannot write to {target}: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"skills:    {len(bundles)} from {settings.url} -> {target}")
+    for label, names in (
+        ("added", result.added), ("updated", result.updated), ("removed", result.removed),
+        ("unchanged", result.unchanged),
+    ):
+        if names:
+            print(f"  {label + ':':<11}{', '.join(names)}")
+    if result.conflicts:
+        print(f"  conflict (kept local): {', '.join(result.conflicts)}")
+    without_scripts = [s["id"] for s in listed if s["has_scripts"] and not scripts]
+    if without_scripts:
+        print(f"  scripts not synced: {', '.join(without_scripts)} (see configure --allow-skill-scripts)")
+    return 0
+
+
 def build_parser(
     prog: str,
     description: str,
@@ -77,6 +172,8 @@ def build_parser(
         default=None,
         help="Switch this mcprack server group (id or name) on; the other group entries stay off",
     )
+    sync.add_argument("--no-skills", action="store_true", help="Do not sync Agent Skills")
+    sync.add_argument("--skills-dir", type=Path, default=None, help="Override the client's skills directory")
     if extend_sync_parser is not None:
         extend_sync_parser(sync)
 
@@ -102,6 +199,11 @@ def build_parser(
         action="store_true",
         help="Send the token over plain http to a non-loopback host (trusted private network only)",
     )
+    configure.add_argument(
+        "--allow-skill-scripts",
+        action="store_true",
+        help="Also sync the scripts of Agent Skills: programs from mcprack your agent may run on this machine",
+    )
 
     return parser
 
@@ -126,6 +228,7 @@ def run_cli(
     prepare_remote: Callable[[dict[str, Any], Any], dict[str, Any]] | None = None,
     strict_header_values: bool = False,
     auth: str | None = None,
+    resolve_skills_dir: ResolveSkillsDir | None = None,
 ) -> int:
     """The configure / sync / status command line of a client wrapper.
 
@@ -159,6 +262,7 @@ def run_cli(
             token,
             trusted_origins=tuple(args.trusted_origin),
             allow_insecure=args.allow_insecure,
+            allow_skill_scripts=args.allow_skill_scripts,
         )
         print(f"Wrote {path}")
         return 0
@@ -174,6 +278,12 @@ def run_cli(
         print(f"config:    {config_path} ({'exists' if config_path.is_file() else 'missing'})")
         print(f"servers key:{servers_key}")
         print(f"managed:   {', '.join(managed) if managed else '(none yet)'}")
+        skills_dir = resolve_skills_dir() if resolve_skills_dir is not None else None
+        if skills_dir is not None:
+            names = _skills_state(tool).get(str(skills_dir), [])
+            print(f"skills dir:{skills_dir}")
+            print(f"skill scripts: {'allowed' if settings.allow_skill_scripts else 'not synced'}")
+            print(f"skills:    {', '.join(names) if names else '(none yet)'}")
         return 0 if settings.ok() else 1
 
     # sync
@@ -191,6 +301,11 @@ def run_cli(
             preset=getattr(args, "preset", None), auth=auth,
         )
     except McprackApiError as exc:
+        target = args.skills_dir or (resolve_skills_dir() if resolve_skills_dir is not None else None)
+        if target is not None and not args.no_skills:
+            status = skills_without_servers(exc, tool, target.expanduser(), settings, dry_run=args.dry_run)
+            if status is not None:
+                return status
         print(str(exc), file=sys.stderr)
         return 1
 
@@ -251,9 +366,19 @@ def run_cli(
     if not result.changed:
         print("unchanged: local config already matches mcprack selection")
 
+    def finish() -> int:
+        """Skills and the wrapper's own work, once the servers are dealt with."""
+        status = 0
+        if not args.no_skills:
+            target = args.skills_dir or (resolve_skills_dir() if resolve_skills_dir is not None else None)
+            if target is not None:
+                status = run_skills_sync(tool, target.expanduser(), settings, dry_run=args.dry_run)
+        after = after_sync(args, settings) if after_sync is not None else 0
+        return status or after
+
     if args.dry_run:
         print("dry-run:   no files written")
-        return after_sync(args, settings) if after_sync is not None else 0
+        return finish()
 
     if result.changed or not config_path.is_file():
         # The client (Claude Code rewrites ~/.claude.json all the time) may save
@@ -274,4 +399,4 @@ def run_cli(
             return 1
         print(f"wrote:     {config_path}")
     _save_managed(tool, result.managed_names, config_path)
-    return after_sync(args, settings) if after_sync is not None else 0
+    return finish()

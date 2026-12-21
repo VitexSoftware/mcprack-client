@@ -16,6 +16,7 @@ a config that fails validation is not written at all.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any
 from urllib.parse import urlsplit
@@ -181,5 +182,108 @@ def validate_remote_config(
                             "(the client would substitute a value from your environment)"
                         )
 
+    if problems:
+        raise UnsafeConfigError(problems)
+
+
+# Agent Skill bundles. The limits and the classification of scripts are those of
+# mcprack (mcprack/chat_skills.py).
+SKILL_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+MAX_SKILL_FILE_BYTES = 256 * 1024
+MAX_SKILL_BYTES = 1024 * 1024
+MAX_SKILL_FILES = 64
+_SKILL_PATH = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,3}")
+_SCRIPT_SUFFIXES = (".sh", ".py", ".js", ".ts", ".rb", ".pl", ".ps1")
+_INJECTION = re.compile(r"(^|\s)(!`|```!)")
+# The only shapes a frontmatter line may have, so that no YAML trick (quoted or
+# flow-style keys, merge keys) can hide a key from the check below.
+_FRONTMATTER_LINE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*[ \t]*:([ \t].*)?|[ \t].*|-([ \t].*)?|#.*|")
+_ACTIVE_KEY = re.compile(r"(hooks|allowed-tools)[ \t]*:")
+
+
+def _skill_md_problems(text: str, kind: str) -> list[str]:
+    text = text.replace("\r\n", "\n")
+    if not text.startswith("---\n"):
+        return ["SKILL.md has no frontmatter"]
+    frontmatter, separator, _ = text[4:].partition("\n---")
+    if not separator:
+        return ["SKILL.md frontmatter is not closed"]
+    if any(c in frontmatter for c in "\r\x85\u2028\u2029"):
+        return ["SKILL.md frontmatter has unusual line breaks"]
+    lines = frontmatter.split("\n")
+    meaningful = [line for line in lines if line.strip() and not line.lstrip().startswith("#")]
+    keys = {line.split(":", 1)[0].strip() for line in meaningful if line[0] not in " \t-"}
+    if not {"name", "description"} <= keys or meaningful[0][0] in " \t-":
+        return ["SKILL.md frontmatter needs name and description"]
+    active = bool(_INJECTION.search(text)) or any(
+        _ACTIVE_KEY.match(line) or not _FRONTMATTER_LINE.fullmatch(line) for line in lines
+    )
+    if active and kind != "script":
+        return ["SKILL.md can run programs but is not marked as a script"]
+    return []
+
+
+def validate_skill_bundle(bundle: Any, *, skill_id: str, allow_scripts: bool) -> None:
+    """Raise UnsafeConfigError listing every problem of one skill, or return None.
+
+    The bundle's paths become file names on this machine and its content becomes
+    instructions (or programs) for the user's agent."""
+    if not SKILL_ID.fullmatch(skill_id):
+        raise UnsafeConfigError(["a skill has an unusable id"])
+    label = f"skill {skill_id!r}"
+    if not isinstance(bundle, dict) or bundle.get("id") != skill_id:
+        raise UnsafeConfigError([f"{label}: the answer is not the bundle of this skill"])
+    files = bundle.get("files")
+    if not isinstance(files, list) or not 0 < len(files) <= MAX_SKILL_FILES:
+        raise UnsafeConfigError([f"{label}: 'files' must list 1-{MAX_SKILL_FILES} files"])
+
+    problems: list[str] = []
+    seen: set[str] = set()
+    directories: set[str] = set()
+    lines = []
+    total = 0
+    for entry in files:
+        path = entry.get("path") if isinstance(entry, dict) else None
+        if not isinstance(path, str) or not _SKILL_PATH.fullmatch(path):
+            problems.append(f"{label}: a file has an unusable path")
+            continue
+        where = f"{label}, file {path!r}"
+        folded = path.lower()
+        if folded in seen:
+            problems.append(f"{where}: listed twice")
+        seen.add(folded)
+        parts = folded.split("/")
+        directories.update("/".join(parts[:i]) for i in range(1, len(parts)))
+
+        content, kind, executable = entry.get("content"), entry.get("kind"), entry.get("executable")
+        if not isinstance(content, str) or kind not in ("text", "script") or not isinstance(executable, bool):
+            problems.append(f"{where}: missing or mistyped fields")
+            continue
+        try:
+            data = content.encode("utf-8")
+        except UnicodeError:
+            problems.append(f"{where}: content is not valid text")
+            continue
+        total += len(data)
+        if "\0" in content or len(data) > MAX_SKILL_FILE_BYTES:
+            problems.append(f"{where}: binary or larger than {MAX_SKILL_FILE_BYTES} bytes")
+        if hashlib.sha256(data).hexdigest() != entry.get("sha256"):
+            problems.append(f"{where}: checksum does not match")
+        if kind == "text" and (path.startswith("scripts/") or folded.endswith(_SCRIPT_SUFFIXES) or executable):
+            problems.append(f"{where}: a script marked as text")
+        if kind == "script" and not allow_scripts:
+            problems.append(f"{where}: scripts are not allowed on this machine")
+        if path == "SKILL.md":
+            problems.extend(f"{label}: {p}" for p in _skill_md_problems(content, kind))
+        lines.append(f"{path}\0{entry.get('sha256')}\0{kind}\n")
+
+    if "skill.md" not in seen or not any(isinstance(f, dict) and f.get("path") == "SKILL.md" for f in files):
+        problems.append(f"{label}: SKILL.md is missing")
+    if seen & directories:
+        problems.append(f"{label}: a path is both a file and a directory")
+    if total > MAX_SKILL_BYTES:
+        problems.append(f"{label}: larger than {MAX_SKILL_BYTES} bytes")
+    if not problems and hashlib.sha256("".join(sorted(lines)).encode("utf-8")).hexdigest() != bundle.get("digest"):
+        problems.append(f"{label}: digest does not match the files")
     if problems:
         raise UnsafeConfigError(problems)

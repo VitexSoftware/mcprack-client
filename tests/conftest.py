@@ -13,7 +13,8 @@ def isolated_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg-state"))
     monkeypatch.setattr(client_config, "system_config_path", lambda: tmp_path / "no-system-client.env")
-    for name in ("MCPRACK_URL", "MCPRACK_TOKEN", "MCPRACK_TRUSTED_ORIGINS", "MCPRACK_ALLOW_INSECURE"):
+    for name in ("MCPRACK_URL", "MCPRACK_TOKEN", "MCPRACK_TRUSTED_ORIGINS", "MCPRACK_ALLOW_INSECURE",
+                 "MCPRACK_ALLOW_SKILL_SCRIPTS"):
         monkeypatch.delenv(name, raising=False)
     # The package build environment sets http_proxy (apt cache): urllib would
     # send the requests for the loopback fake mcprack to that proxy, and every
