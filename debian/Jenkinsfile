@@ -5,7 +5,7 @@
 String[] distributions = [
 			'debian:bookworm',
 			'debian:trixie',
-			// 'debian:forky', // Disabled: Forky is still unstable/research-only.
+			'debian:forky',
 			// 'ubuntu:jammy', // setuptools on jammy cannot read [project] (builds an UNKNOWN wheel)
 			'ubuntu:noble',
 			'ubuntu:resolute',
