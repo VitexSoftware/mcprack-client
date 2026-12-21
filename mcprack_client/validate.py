@@ -41,6 +41,12 @@ _HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}")
 # uses - the user's own token for this very server - is the only exception.
 EXPANSION_MARKER = "${"
 ALLOWED_PLACEHOLDER_HEADERS = {"authorization": "Bearer ${MCPRACK_TOKEN}"}
+# oh-my-pi runs a header value starting with "!" as a shell command. No client
+# has a legitimate use for such a value from mcprack, so it is always refused.
+COMMAND_MARKER = "!"
+# ... and it replaces a value that is the name of a set environment variable
+# with that variable's content (strict_header_values).
+_BARE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 class UnsafeConfigError(ValueError):
@@ -87,12 +93,15 @@ def validate_remote_config(
     allow_insecure: bool = False,
     extra_types: frozenset[str] = frozenset(),
     extra_keys: frozenset[str] = frozenset(),
+    strict_header_values: bool = False,
 ) -> None:
     """Raise UnsafeConfigError listing every problem, or return None.
 
     `extra_types` / `extra_keys` let one client's wrapper accept what that
     client's format legitimately has (Cline: type "streamableHttp" and a boolean
-    "disabled"); they never admit command/args/env/cwd/shell.
+    "disabled"); they never admit command/args/env/cwd/shell. `strict_header_values` is for
+    clients that look a header value up in the environment by its name (omp):
+    it refuses values that are a bare variable name.
 
     Messages name the server and the offending *key*, never its value: the value
     is attacker-controlled text that ends up on the user's terminal."""
@@ -156,6 +165,13 @@ def validate_remote_config(
                 for header_name, header_value in headers.items():
                     if not _HEADER_NAME.fullmatch(header_name):
                         problems.append(f"{label}: a header name contains characters that are not allowed in one")
+                    if header_value.lstrip().startswith(COMMAND_MARKER):
+                        problems.append(f"{label}: a header value would be run as a command by the client")
+                    if strict_header_values and _BARE_NAME.fullmatch(header_value.strip()):
+                        problems.append(
+                            f"{label}: a header value is a bare name "
+                            "(the client would substitute a value from your environment)"
+                        )
                     if EXPANSION_MARKER in header_name or (
                         EXPANSION_MARKER in header_value
                         and ALLOWED_PLACEHOLDER_HEADERS.get(header_name.lower()) != header_value

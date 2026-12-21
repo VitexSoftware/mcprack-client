@@ -124,6 +124,7 @@ def run_cli(
     load_config: Callable[[Path], dict[str, Any]] | None = None,
     write_config: Callable[[Path, dict[str, Any], Any], None] | None = None,
     prepare_remote: Callable[[dict[str, Any], Any], dict[str, Any]] | None = None,
+    strict_header_values: bool = False,
 ) -> int:
     """The configure / sync / status command line of a client wrapper.
 
@@ -207,6 +208,7 @@ def run_cli(
             allow_insecure=settings.allow_insecure,
             extra_types=extra_types,
             extra_keys=extra_keys,
+            strict_header_values=strict_header_values,
         )
     except UnsafeConfigError as exc:
         print(f"refusing the answer from {settings.url} - nothing was written:", file=sys.stderr)
