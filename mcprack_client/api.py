@@ -155,6 +155,19 @@ def _is_llm_text(value: Any) -> bool:
 _PROVIDER = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
 
+def _relay_access(relay: Any) -> dict[str, Any] | None:
+    """The `relay` object of /me/agent, or None when mcprack sends none."""
+    if relay is None:
+        return None
+    if (
+        not isinstance(relay, dict)
+        or relay.get("auth") not in ("bearer", "url")
+        or relay.get("token_ok") not in (True, False, None)
+    ):
+        raise McprackApiError("mcprack API sent an unusable relay object")
+    return {"auth": relay["auth"], "token_ok": relay.get("token_ok")}
+
+
 def fetch_agent(
     base_url: str,
     token: str,
@@ -164,7 +177,9 @@ def fetch_agent(
 ) -> dict[str, Any]:
     """`GET /api/v1/me/agent`: the agent client and LLM mcprack recommends.
 
-    Returns {"recommended_client": str, "llm": dict | None}. The LLM fields are
+    Returns {"recommended_client": str, "llm": dict | None, "relay": dict | None}.
+    `relay` is {"auth": "bearer" | "url", "token_ok": bool | None}: whether this
+    token may also be used on the MCP relay (None from an older mcprack). The LLM fields are
     validated (they end up in the client's settings): `base_url` an absolute
     http(s) URL without credentials, `model`/`provider` single-line printable
     text, `context_window`, `max_input_tokens` and `max_output_tokens`
@@ -177,9 +192,10 @@ def fetch_agent(
     client = data.get("recommended_client")
     if not isinstance(client, str) or not _CLIENT_NAME.fullmatch(client):
         raise McprackApiError("mcprack API sent an unusable recommended_client")
+    relay = _relay_access(data.get("relay"))
     llm = data.get("llm")
     if llm is None:
-        return {"recommended_client": client, "llm": None}
+        return {"recommended_client": client, "llm": None, "relay": relay}
     if not isinstance(llm, dict):
         raise McprackApiError("mcprack API sent an unusable llm object")
 
@@ -207,6 +223,7 @@ def fetch_agent(
             raise McprackApiError("mcprack API sent an unusable llm.models")
         models = [_model_entry(entry, index) for index, entry in enumerate(models)]
     return {
+        "relay": relay,
         "recommended_client": client,
         "llm": {
             "provider": provider,

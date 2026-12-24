@@ -32,7 +32,7 @@ def test_fetch_agent_returns_validated_llm(mcprack):
 
     agent = fetch_agent(mcprack.url, "tok")
 
-    assert agent == {"recommended_client": "cline",
+    assert agent == {"relay": None, "recommended_client": "cline",
                      "llm": {**LLM, "gateway": False, "pricing": None, "models": []}}
     assert mcprack.hits[0] == {"path": "/api/v1/me/agent", "authorization": "Bearer tok"}
 
@@ -220,3 +220,21 @@ def test_llm_key_works(mcprack):
     assert mcprack.hits[0]["path"] == "/llm/v1/models"
     mcprack.status = 401
     assert llm_key_works(mcprack.url + "/llm/v1", "k") is False
+
+
+@pytest.mark.parametrize("sent, expected", [
+    (None, None),  # an older mcprack
+    ({"auth": "bearer", "token_ok": False}, {"auth": "bearer", "token_ok": False}),
+    ({"auth": "url", "token_ok": True, "extra": 1}, {"auth": "url", "token_ok": True}),
+    ({"auth": "bearer", "token_ok": None}, {"auth": "bearer", "token_ok": None}),
+])
+def test_fetch_agent_relay_access(mcprack, sent, expected):
+    _agent(mcprack, {"recommended_client": "cline", "llm": None, "relay": sent})
+    assert fetch_agent(mcprack.url, "tok")["relay"] == expected
+
+
+@pytest.mark.parametrize("sent", [[], {}, {"auth": "cookie", "token_ok": True}, {"auth": "bearer", "token_ok": "no"}])
+def test_fetch_agent_refuses_an_unusable_relay(mcprack, sent):
+    _agent(mcprack, {"recommended_client": "cline", "llm": None, "relay": sent})
+    with pytest.raises(McprackApiError):
+        fetch_agent(mcprack.url, "tok")

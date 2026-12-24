@@ -1,3 +1,10 @@
+mcprack-client (1.7.0-1) UNRELEASED; urgency=medium
+
+  * fetch_agent() returns "relay": whether the token may use the MCP relay
+    (vitex#386).
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Thu, 24 Dec 2026 12:29:00 +0100
+
 mcprack-client (1.6.0-1) UNRELEASED; urgency=medium
 
   * Sync Agent Skills: run_cli(resolve_skills_dir=...), sync --no-skills and
