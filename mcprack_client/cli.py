@@ -180,7 +180,12 @@ def build_parser(
     sub.add_parser("status", help="Show settings, target path, and managed server names")
 
     configure = sub.add_parser("configure", help="Write ~/.config/mcprack/client.env")
-    configure.add_argument("--url", required=True, help="mcprack base URL, e.g. https://mcprack.example.com")
+    configure.add_argument(
+        "--url",
+        default=None,
+        help="mcprack base URL, e.g. https://mcprack.example.com (default: the address already configured, "
+        "e.g. in /etc/mcprack/client.env)",
+    )
     configure.add_argument(
         "--token",
         default=None,
@@ -247,6 +252,10 @@ def run_cli(
     args = parser.parse_args(argv)
 
     if args.command == "configure":
+        url = args.url or load_settings().url
+        if not url:
+            print("No mcprack address configured, pass --url.", file=sys.stderr)
+            return 2
         token = args.token
         if token:
             print("warning: --token is visible to other users in the process list; prefer --token-file", file=sys.stderr)
@@ -258,7 +267,7 @@ def run_cli(
             print("No API token given.", file=sys.stderr)
             return 2
         path = save_settings(
-            args.url,
+            url,
             token,
             trusted_origins=tuple(args.trusted_origin),
             allow_insecure=args.allow_insecure,
