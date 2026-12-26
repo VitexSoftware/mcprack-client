@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import urllib.error
@@ -95,6 +96,14 @@ def _api_get(
         ) from exc
     except urllib.error.URLError as exc:
         raise McprackApiError(f"mcprack API unreachable at {url}: {exc.reason}") from exc
+    # urllib wraps only what fails while sending: a timeout or a dropped
+    # connection while the answer is awaited or read arrives bare.
+    except TimeoutError as exc:
+        raise McprackApiError(f"mcprack API did not answer within {timeout:g} s for {what}") from exc
+    except (OSError, http.client.HTTPException) as exc:
+        raise McprackApiError(
+            f"mcprack API connection failed for {what}: {_printable(str(exc) or type(exc).__name__)}"
+        ) from exc
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise McprackApiError(f"mcprack API returned invalid JSON: {_printable(str(exc))}") from exc
 

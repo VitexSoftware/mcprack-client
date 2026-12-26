@@ -2,6 +2,8 @@ mcprack-client (1.7.1-1) UNRELEASED; urgency=medium
 
   * configure: --url is optional and defaults to the already configured
     address, such as a packaged /etc/mcprack/client.env (vitex#410).
+  * A server that does not answer in time or drops the connection is reported
+    as an error instead of ending in a traceback (vitex#414).
 
  -- Vítězslav Dvořák <info@vitexsoftware.cz>  Sat, 26 Dec 2026 12:00:00 +0100
 
