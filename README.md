@@ -12,13 +12,29 @@ Used by:
 ## What it does
 
 - Loads `MCPRACK_URL` + `MCPRACK_TOKEN` from process env, `~/.config/mcprack/client.env`, or `/etc/mcprack/client.env`
-- Fetches `/api/v1/me/config/<client>` from a mcprack instance
+- Lists the server groups you may use (`/api/v1/groups`) and fetches `/api/v1/me/config/<client>?preset=<group>` for each chosen one
 - Merges the remote server map into an existing local JSON config while preserving unrelated keys and local-only servers
 - Tracks previously managed server names under `~/.local/state/mcprack-sync/`
 
 - `fetch_agent()` reads `/api/v1/me/agent` — the client and LLM the mcprack instance recommends (fields validated before use)
 
 Stdlib only — no third-party Python dependencies.
+
+## Server groups
+
+Only the server groups you choose are registered in the client, one entry
+`mcprack-<group>` per group (create groups at `<mcprack>/groups`).
+
+- `sync` in a terminal lists the groups, asks which to register and asks for
+  confirmation; the choice is remembered.
+- `sync --group NAME` (repeatable) chooses without asking.
+- An unattended run (systemd timer) uses the remembered choice only and never
+  adds a group by itself. Without one it changes nothing.
+- Entries added by earlier syncs and not chosen any more are removed; entries
+  you added yourself stay.
+
+After a sync in a terminal you are offered the periodic synchronisation
+(hourly systemd user timer, set up only if you answer yes).
 
 ## Settings file
 

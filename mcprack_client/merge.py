@@ -20,7 +20,7 @@ class MergeResult:
         return bool(self.added or self.updated or self.removed)
 
 
-def _server_map_from_remote(remote: dict[str, Any], servers_key: str) -> dict[str, Any]:
+def server_map(remote: dict[str, Any], servers_key: str) -> dict[str, Any]:
     if servers_key in remote and isinstance(remote[servers_key], dict):
         return dict(remote[servers_key])
     # tolerate accidental nesting / alternate key
@@ -57,7 +57,7 @@ def merge_mcp_config(
     """
     keep = frozenset(keep_local_keys) - {"type", "url", "headers", "command", "args", "env", "cwd", "shell"}
     base: dict[str, Any] = dict(existing or {})
-    remote_servers = _server_map_from_remote(remote, servers_key)
+    remote_servers = server_map(remote, servers_key)
     previous = set(previously_managed or [])
 
     if replace_all:

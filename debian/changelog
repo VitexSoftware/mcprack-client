@@ -1,3 +1,11 @@
+mcprack-client (1.8.0-1) UNRELEASED; urgency=medium
+
+  * sync registers only the mcprack server groups the user chose and
+    confirmed, one entry per group; needs a current mcprack (vitex#431).
+  * sync offers to set up the periodic synchronisation (systemd user timer).
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Wed, 30 Dec 2026 21:00:00 +0100
+
 mcprack-client (1.7.1-1) UNRELEASED; urgency=medium
 
   * configure: --url is optional and defaults to the already configured

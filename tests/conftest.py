@@ -23,6 +23,17 @@ def isolated_settings(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def one_group(monkeypatch):
+    """The user has one server group and has chosen it (group selection itself
+    is covered by test_groups.py)."""
+    from mcprack_client import cli
+
+    group = {"id": 1, "name": "g", "server_names": []}
+    monkeypatch.setattr(cli, "fetch_groups", lambda *a, **kw: [group])
+    monkeypatch.setattr(cli, "choose_groups", lambda *a, **kw: [group])
+
+
 class FakeMcprack:
     """A loopback HTTP server standing in for mcprack. `answer` is what
     /api/v1/me/config/<client> returns; `hits` records what it was asked."""
@@ -46,7 +57,7 @@ class FakeMcprack:
                     self.send_header("Location", outer.location)
                     self.end_headers()
                     return
-                body = outer.raw if outer.raw is not None else json.dumps({"ok": True, "data": {"config": outer.answer}}).encode()
+                body = outer.raw if outer.raw is not None else json.dumps({"ok": True, "data": {"config": outer.answer, "group": 1}}).encode()
                 self.send_response(outer.status)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()

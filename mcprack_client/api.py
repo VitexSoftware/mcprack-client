@@ -108,6 +108,39 @@ def _api_get(
         raise McprackApiError(f"mcprack API returned invalid JSON: {_printable(str(exc))}") from exc
 
 
+def fetch_groups(
+    base_url: str, token: str, *, timeout: float = 30.0, allow_insecure: bool = False
+) -> list[dict[str, Any]]:
+    """`GET /api/v1/groups`: [{"id", "name", "server_names"}] the user may use."""
+    try:
+        payload = _api_get(
+            base_url, token, "/api/v1/groups", what="server groups", timeout=timeout, allow_insecure=allow_insecure
+        )
+    except McprackApiError as exc:
+        if exc.status == 403:
+            raise McprackApiError(
+                f"this token may not list server groups: update mcprack, or add the servers:read scope ({exc})",
+                status=403,
+            ) from exc
+        raise
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list):
+        raise McprackApiError("mcprack API response missing the group list")
+    groups = []
+    for item in data:
+        if not (isinstance(item, dict) and type(item.get("id")) is int and isinstance(item.get("name"), str)):
+            raise McprackApiError("mcprack API returned a malformed server group")
+        names = item.get("server_names")
+        groups.append(
+            {
+                "id": item["id"],
+                "name": _printable(item["name"], 100),
+                "server_names": [_printable(str(n), 60) for n in names] if isinstance(names, list) else [],
+            }
+        )
+    return groups
+
+
 def fetch_client_config(
     base_url: str,
     token: str,
@@ -117,9 +150,11 @@ def fetch_client_config(
     allow_insecure: bool = False,
     preset: str | None = None,
     auth: str | None = None,
+    group: int | None = None,
 ) -> dict[str, Any]:
     """Return the rendered client config object (not the API envelope).
     `preset` (a server group id or name) switches that group on.
+    `group` asks for one server group and requires mcprack to confirm it.
     `auth="token"` asks for the Authorization header even when the instance
     has OAuth on (it leaves the header out otherwise).
 
@@ -128,7 +163,7 @@ def fetch_client_config(
     """
     if not _CLIENT_NAME.fullmatch(client):
         raise McprackApiError(f"invalid client name {client!r}")
-    query = urllib.parse.urlencode({k: v for k, v in (("preset", preset), ("auth", auth)) if v},
+    query = urllib.parse.urlencode({k: v for k, v in (("preset", str(group) if group is not None else preset), ("auth", auth)) if v},
                                    quote_via=urllib.parse.quote)
     payload = _api_get(
         base_url, token,
@@ -148,6 +183,9 @@ def fetch_client_config(
     config = data.get("config")
     if not isinstance(config, dict):
         raise McprackApiError("mcprack API response missing config object")
+    # An older mcprack answers an unknown group with every selected server.
+    if group is not None and data.get("group") != group:
+        raise McprackApiError("mcprack did not confirm the server group (update mcprack) - nothing was written")
     return config
 
 

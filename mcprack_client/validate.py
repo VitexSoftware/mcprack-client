@@ -21,7 +21,7 @@ import re
 from typing import Any
 from urllib.parse import urlsplit
 
-from .merge import _server_map_from_remote
+from .merge import server_map
 
 ALLOWED_KEYS = frozenset({"type", "url", "headers"})
 ALLOWED_TYPES = frozenset({"http", "sse"})
@@ -116,7 +116,7 @@ def validate_remote_config(
     allowed_types = ALLOWED_TYPES | frozenset(extra_types)
 
     problems: list[str] = []
-    servers = _server_map_from_remote(remote, servers_key)
+    servers = server_map(remote, servers_key)
     for name, entry in servers.items():
         label = f"server {name!r}" if _NAME.fullmatch(str(name)) else "a server with an unusable name"
         if not isinstance(name, str) or not _NAME.fullmatch(name):

@@ -11,11 +11,13 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from .api import McprackApiError, fetch_client_config, fetch_skill_bundle, fetch_skills
+from .api import McprackApiError, fetch_client_config, fetch_groups, fetch_skill_bundle, fetch_skills
 from .config import load_settings, save_settings
-from .merge import merge_mcp_config
+from .groups import NoSelection, choose_groups, interactive, load_selection, save_selection
+from .merge import merge_mcp_config, server_map
 from .paths import managed_state_path
 from .skills import sync_skills
+from .timer import offer_timer
 from .validate import UnsafeConfigError, validate_remote_config, validate_skill_bundle
 from .write import ConcurrentModification, atomic_write_json, file_signature, load_json_file
 
@@ -146,6 +148,35 @@ def run_skills_sync(tool: str, target: Path, settings: Any, *, dry_run: bool) ->
     return 0
 
 
+def fetch_group_entries(
+    settings: Any,
+    api_client: str,
+    servers_key: str,
+    chosen: list[dict[str, Any]],
+    *,
+    auth: str | None = None,
+    prepare: Callable[[dict[str, Any], Any], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """The client config answer covering exactly the chosen server groups."""
+    remote: dict[str, Any] = {}
+    servers: dict[str, Any] = {}
+    for group in chosen:
+        answer = fetch_client_config(
+            settings.url, settings.token, api_client, allow_insecure=settings.allow_insecure,
+            group=group["id"], auth=auth,
+        )
+        if prepare is not None:
+            answer = prepare(answer, settings)
+        for name, entry in server_map(answer, servers_key).items():
+            # Cline's answer also lists every other group, switched off; only
+            # the chosen one may end up in the client.
+            if isinstance(entry, dict) and (entry.get("disabled") is True or entry.get("enabled") is False):
+                continue
+            servers[f"{name}-{group['id']}" if name in servers else name] = entry
+        remote = answer
+    return {**remote, servers_key: servers}
+
+
 def build_parser(
     prog: str,
     description: str,
@@ -168,9 +199,12 @@ def build_parser(
         help="Override the target client config path",
     )
     sync.add_argument(
+        "--group",
         "--preset",
+        dest="group",
+        action="append",
         default=None,
-        help="Switch this mcprack server group (id or name) on; the other group entries stay off",
+        help="mcprack server group (id or name) to register, repeatable; without it you are asked",
     )
     sync.add_argument("--no-skills", action="store_true", help="Do not sync Agent Skills")
     sync.add_argument("--skills-dir", type=Path, default=None, help="Override the client's skills directory")
@@ -234,6 +268,7 @@ def run_cli(
     strict_header_values: bool = False,
     auth: str | None = None,
     resolve_skills_dir: ResolveSkillsDir | None = None,
+    timer_args: tuple[str, ...] = (),
 ) -> int:
     """The configure / sync / status command line of a client wrapper.
 
@@ -305,10 +340,12 @@ def run_cli(
         return 2
 
     try:
-        remote = fetch_client_config(
-            settings.url, settings.token, api_client, allow_insecure=settings.allow_insecure,
-            preset=getattr(args, "preset", None), auth=auth,
-        )
+        available = fetch_groups(settings.url, settings.token, allow_insecure=settings.allow_insecure)
+        chosen = choose_groups(available, tool=tool, url=settings.url, requested=args.group)
+        remote = fetch_group_entries(settings, api_client, servers_key, chosen, auth=auth, prepare=prepare_remote)
+    except NoSelection as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     except McprackApiError as exc:
         target = args.skills_dir or (resolve_skills_dir() if resolve_skills_dir is not None else None)
         if target is not None and not args.no_skills:
@@ -318,8 +355,10 @@ def run_cli(
         print(str(exc), file=sys.stderr)
         return 1
 
-    if prepare_remote is not None:
-        remote = prepare_remote(remote, settings)
+    chosen_ids = [group["id"] for group in chosen]
+    if args.group or chosen_ids != load_selection(tool, settings.url):
+        # A newly chosen group must end up switched on.
+        keep_local_keys = keep_local_keys - {"disabled", "enabled"}
 
     # Nothing from the answer is written until every entry has passed: an entry
     # that would make the client run a program, or talk to another host, is a
@@ -383,6 +422,10 @@ def run_cli(
             if target is not None:
                 status = run_skills_sync(tool, target.expanduser(), settings, dry_run=args.dry_run)
         after = after_sync(args, settings) if after_sync is not None else 0
+        if not args.dry_run:
+            save_selection(tool, settings.url, chosen_ids)
+            if interactive():
+                offer_timer(prog, timer_args)
         return status or after
 
     if args.dry_run:
