@@ -5,6 +5,9 @@ from types import SimpleNamespace
 import json
 
 import pytest
+from prompt_toolkit.application import create_app_session
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output import DummyOutput
 
 from mcprack_client import api, cli, groups, timer
 
@@ -17,12 +20,6 @@ URL = "https://rack.example.com"
 
 def choose(requested=None):
     return groups.choose_groups(GROUPS, tool="t", url=URL, requested=requested)
-
-
-def answers(monkeypatch, *values):
-    replies = iter(values)
-    monkeypatch.setattr(groups, "interactive", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda prompt="": next(replies))
 
 
 def test_unattended_without_a_confirmed_selection_does_nothing(monkeypatch):
@@ -40,15 +37,31 @@ def test_unattended_uses_the_saved_selection_only(monkeypatch):
         choose()
 
 
-def test_asked_and_confirmed(monkeypatch):
-    answers(monkeypatch, "7", "2", "y")
-    assert [g["id"] for g in choose()] == [5]
+DOWN, SPACE, ENTER, CTRL_C = "\x1b[B", " ", "\r", "\x03"
 
 
-def test_not_confirmed_changes_nothing(monkeypatch):
-    answers(monkeypatch, "1,2", "")
+def typed(monkeypatch, keys):
+    """Run the real questionary prompts with these keys pressed."""
+    monkeypatch.setattr(groups, "interactive", lambda: True)
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+        pipe.send_text(keys)
+        return [g["id"] for g in choose()]
+
+
+def test_checked_with_space_and_confirmed(monkeypatch):
+    assert typed(monkeypatch, DOWN + SPACE + ENTER + "y") == [5]
+
+
+def test_saved_groups_are_checked_in_advance(monkeypatch):
+    groups.save_selection("t", URL, [3])
+    assert typed(monkeypatch, ENTER + "y") == [3]
+    assert typed(monkeypatch, SPACE + DOWN + SPACE + ENTER + "y") == [5]
+
+
+@pytest.mark.parametrize("keys", [SPACE + ENTER + ENTER, SPACE + ENTER + "n", CTRL_C, SPACE + ENTER + CTRL_C])
+def test_not_confirmed_changes_nothing(monkeypatch, keys):
     with pytest.raises(groups.NoSelection):
-        choose()
+        typed(monkeypatch, keys)
 
 
 def test_group_by_id_or_name():

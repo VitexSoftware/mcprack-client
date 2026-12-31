@@ -11,6 +11,8 @@ import re
 import sys
 from typing import Any
 
+import questionary
+
 from .paths import managed_state_path
 from .write import atomic_write_json
 
@@ -45,24 +47,25 @@ def save_selection(tool: str, url: str, ids: list[int]) -> None:
 
 
 def _ask(groups: list[dict[str, Any]], saved: list[int], url: str) -> list[dict[str, Any]]:
-    print(f"Server groups on {url}:")
-    for number, group in enumerate(groups, 1):
-        print(f"  {number}) {group['name']}  ({', '.join(group['server_names']) or 'no usable servers'})")
-    default = ",".join(str(n) for n, g in enumerate(groups, 1) if g["id"] in saved)
-    while True:
-        hint = f" [{default}]" if default else ""
-        answer = input(f'Groups to register (numbers separated by commas, or "none"){hint}: ').strip() or default
-        if answer.lower() == "none":
-            chosen: list[dict[str, Any]] = []
-            break
-        parts = [p for p in re.split(r"[,\s]+", answer) if p]
-        if parts and all(p.isascii() and p.isdigit() and 1 <= int(p) <= len(groups) for p in parts):
-            chosen = [groups[i - 1] for i in sorted({int(p) for p in parts})]
-            break
-        print("Not a valid choice.")
+    choices = [
+        questionary.Choice(
+            f"{group['name']}  ({', '.join(group['server_names']) or 'no usable servers'})",
+            value=group["id"],
+            checked=group["id"] in saved,
+        )
+        for group in groups
+    ]
+    ids = questionary.checkbox(
+        # no instruction= argument: questionary 1.10 (bookworm) rejects it
+        f"Server groups to register from {url} (arrows move, space checks, enter confirms)",
+        choices=choices,
+    ).ask()
+    if ids is None:  # Ctrl+C
+        raise NoSelection("Cancelled, the MCP servers were not changed.")
+    chosen = [g for g in groups if g["id"] in ids]
     names = ", ".join(entry_name(g) for g in chosen) or "no MCP server"
     print(f"Will register: {names}. Entries added by earlier syncs and not listed here are removed.")
-    if input("Continue? [y/N]: ").strip().lower() not in ("y", "yes"):
+    if not questionary.confirm("Continue?", default=False).ask():
         raise NoSelection("Cancelled, the MCP servers were not changed.")
     return chosen
 

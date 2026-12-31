@@ -18,15 +18,15 @@ Used by:
 
 - `fetch_agent()` reads `/api/v1/me/agent` — the client and LLM the mcprack instance recommends (fields validated before use)
 
-Stdlib only — no third-party Python dependencies.
+The only third-party dependency is `questionary`, for the server group checklist.
 
 ## Server groups
 
 Only the server groups you choose are registered in the client, one entry
 `mcprack-<group>` per group (create groups at `<mcprack>/groups`).
 
-- `sync` in a terminal lists the groups, asks which to register and asks for
-  confirmation; the choice is remembered.
+- `sync` in a terminal shows a checklist of the groups (arrows move, space
+  checks, enter confirms) and asks for confirmation; the choice is remembered.
 - `sync --group NAME` (repeatable) chooses without asking.
 - An unattended run (systemd timer) uses the remembered choice only and never
   adds a group by itself. Without one it changes nothing.

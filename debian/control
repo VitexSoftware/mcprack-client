@@ -9,6 +9,7 @@ Build-Depends:
  python3-all,
  python3-setuptools,
  python3-pytest <!nocheck>,
+ python3-questionary <!nocheck>,
 Standards-Version: 4.7.0
 Homepage: https://github.com/VitexSoftware/mcprack-client
 Vcs-Git: https://github.com/VitexSoftware/mcprack-client.git
