@@ -6,8 +6,7 @@ String[] distributions = [
 			'debian:bookworm',
 			'debian:trixie',
 			'debian:forky',
-			// 'ubuntu:jammy', // setuptools on jammy cannot read [project,
-			'ubuntu:resolute',] (builds an UNKNOWN wheel)
+			// 'ubuntu:jammy', // setuptools on jammy cannot read [project] (builds an UNKNOWN wheel)
 			'ubuntu:noble',
 			'ubuntu:resolute',
 ]
