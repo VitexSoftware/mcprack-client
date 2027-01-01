@@ -48,6 +48,25 @@ Create a personal API token in the mcprack web UI (user menu → API tokens).
 `mcprack-sync-* configure --url … --token-file FILE` (or the hidden prompt) stores
 it without putting it on the command line, where `ps` would show it.
 
+## Windows
+
+```powershell
+winget install --id astral-sh.uv -e
+# in a new PowerShell window
+uv tool install mcprack-sync-claude
+uvx mcprack-sync-claude configure --url https://mcprack.example.com
+uvx mcprack-sync-claude sync
+```
+
+- The settings file is `%USERPROFILE%\.config\mcprack\client.env`, the state
+  is in `%USERPROFILE%\.local\state\mcprack-sync\`. `/etc/mcprack` is not read.
+- POSIX file modes do not apply: the access rights of your user profile protect
+  the token. Do not put these files in a folder other users can read.
+- After a `sync` in a terminal you are offered an hourly task in Task Scheduler,
+  named after the tool (`mcprack-sync-claude`, `mcprack-sync-claude-claude-code`).
+  It runs while you are logged on, also on battery. Remove it with
+  `schtasks /Delete /TN mcprack-sync-claude`.
+
 ## Agent Skills
 
 A wrapper also writes the skills the user selected in mcprack into the client's

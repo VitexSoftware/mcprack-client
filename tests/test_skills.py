@@ -1,3 +1,4 @@
+import os
 import hashlib
 import json
 
@@ -78,7 +79,7 @@ def test_sync_adds_updates_removes_and_keeps_local(tmp_path):
     assert run([_bundle()], ["demo"]).updated == ["demo"]
     with_script = _bundle(_file("SKILL.md", SKILL_MD), _file("scripts/a.sh", "x", "script", True))
     assert run([with_script], ["demo"]).updated == ["demo"]
-    assert (target / "demo" / "scripts" / "a.sh").stat().st_mode & 0o111
+    assert os.name == "nt" or (target / "demo" / "scripts" / "a.sh").stat().st_mode & 0o111
     assert run([], ["demo"]).removed == ["demo"]
     assert list(target.iterdir()) == []
 
@@ -89,6 +90,7 @@ def test_sync_adds_updates_removes_and_keeps_local(tmp_path):
     assert (target / "demo" / "SKILL.md").read_text() == "mine"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks")
 def test_sync_keeps_a_symlinked_skill(tmp_path):
     own = tmp_path / "own"
     own.mkdir()

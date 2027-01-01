@@ -283,6 +283,10 @@ def run_cli(
     if write_config is None:
         def write_config(path: Path, data: dict[str, Any], signature: Any) -> None:
             atomic_write_json(path, data, backup=True, expect_signature=signature)
+    # A Windows code page cannot print every server or skill name.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     parser = build_parser(prog, description, extend_sync_parser)
     args = parser.parse_args(argv)
 
@@ -295,7 +299,7 @@ def run_cli(
         if token:
             print("warning: --token is visible to other users in the process list; prefer --token-file", file=sys.stderr)
         elif args.token_file:
-            token = args.token_file.read_text(encoding="utf-8").splitlines()[0].strip() if args.token_file.stat().st_size else ""
+            token = args.token_file.read_text(encoding="utf-8-sig").splitlines()[0].strip() if args.token_file.stat().st_size else ""
         else:
             token = os.environ.get("MCPRACK_TOKEN", "").strip() or getpass.getpass("mcprack API token (input hidden): ").strip()
         if not token:

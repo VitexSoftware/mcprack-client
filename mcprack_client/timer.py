@@ -1,4 +1,5 @@
-"""Offer the periodic sync (the package's systemd user timer)."""
+"""Offer the periodic sync: the package's systemd user timer, on Windows an
+hourly task in Task Scheduler."""
 
 from __future__ import annotations
 
@@ -6,7 +7,12 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
+from xml.sax.saxutils import escape
+
+from . import compat
 
 UNIT_DIRS = (Path("/usr/lib/systemd/user"), Path("/etc/systemd/user"))
 
@@ -22,8 +28,92 @@ def _systemctl(*args: str) -> bool:
         return False
 
 
+_TASK_XML = """<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers>
+    <TimeTrigger>
+      <Repetition><Interval>PT1H</Interval></Repetition>
+      <StartBoundary>2000-01-01T00:00:00</StartBoundary>
+    </TimeTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>{user}</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <ExecutionTimeLimit>PT15M</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{command}</Command>
+      <Arguments>{arguments}</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"""
+
+
+def task_name(prog: str, extra_args: tuple[str, ...] = ()) -> str:
+    """The scheduled task of one tool and target (Claude Desktop, Claude Code)."""
+    return "-".join([prog, *(arg.lstrip("-") for arg in extra_args)])
+
+
+def _schtasks(*args: str) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(["schtasks", *args], capture_output=True, text=True, errors="replace", timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _windows_action(prog: str, extra_args: tuple[str, ...]) -> tuple[str, str]:
+    # pythonw.exe: a console program would flash a window every hour.
+    python = Path(sys.executable)
+    windowless = python.with_name("pythonw.exe")
+    if windowless.is_file():
+        python = windowless
+    return str(python), subprocess.list2cmdline(["-m", prog.replace("-", "_"), "sync", *extra_args])
+
+
+def _offer_task(prog: str, extra_args: tuple[str, ...]) -> None:
+    name = task_name(prog, extra_args)
+    command, arguments = _windows_action(prog, extra_args)
+    current = _schtasks("/Query", "/TN", name, "/XML")
+    if current is not None and current.returncode == 0:
+        if escape(command) in current.stdout and escape(arguments) in current.stdout:
+            return
+
+    shown = f"{subprocess.list2cmdline([command])} {arguments}"
+    if input(f"Set up periodic sync (hourly scheduled task {name}, runs: {shown})? [y/N]: ").strip().lower() not in (
+        "y",
+        "yes",
+    ):
+        return
+
+    user = "\\".join(filter(None, (os.environ.get("USERDOMAIN"), os.environ.get("USERNAME"))))
+    xml = _TASK_XML.format(user=escape(user), command=escape(command), arguments=escape(arguments))
+    with tempfile.TemporaryDirectory() as directory:
+        definition = Path(directory) / "task.xml"
+        definition.write_text(xml, encoding="utf-16")
+        result = _schtasks("/Create", "/TN", name, "/XML", str(definition), "/F")
+    if result is not None and result.returncode == 0:
+        print(f"periodic sync: scheduled task {name} created")
+    else:
+        reason = result.stderr.strip() if result is not None else "schtasks cannot be run"
+        print(f"periodic sync: could not create the task ({reason}), sync by hand with:\n  {shown}")
+
+
 def offer_timer(prog: str, extra_args: tuple[str, ...] = ()) -> None:
     """Ask whether to sync periodically; do nothing without an explicit yes."""
+    if compat.is_windows():
+        _offer_task(prog, extra_args)
+        return
     unit = f"{prog}.timer"
     command = shlex.join([f"/usr/bin/{prog}", "sync", *extra_args])
     installed = any((d / unit).is_file() for d in (*UNIT_DIRS, _user_unit_dir()))

@@ -8,12 +8,14 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from . import compat
+
 
 def load_json_file(path: Path) -> dict[str, Any]:
     if not path.is_file():
         return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as exc:
         raise ValueError(f"invalid JSON in {path}: {exc}") from exc
     if not isinstance(data, dict):
@@ -71,7 +73,7 @@ def atomic_write_text(
         backup_path = path.with_suffix(path.suffix + ".bak")
         fd = os.open(backup_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            os.fchmod(handle.fileno(), 0o600)
+            compat.fchmod(handle.fileno(), 0o600)
             handle.write(path.read_text(encoding="utf-8"))
 
     fd, tmp_name = tempfile.mkstemp(
@@ -90,7 +92,7 @@ def atomic_write_text(
             os.chmod(tmp_name, os.stat(path).st_mode & 0o777)  # keep the file's own permissions
         except FileNotFoundError:
             pass
-        os.replace(tmp_name, path)
+        compat.replace(tmp_name, path)
     finally:
         if os.path.exists(tmp_name):
             try:

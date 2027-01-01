@@ -28,7 +28,8 @@ def entry_name(group: dict[str, Any]) -> str:
 
 
 def interactive() -> bool:
-    return sys.stdin.isatty() and sys.stdout.isatty()
+    # Under pythonw.exe (the Windows scheduled task) the streams are None.
+    return all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stdout))
 
 
 def load_selection(tool: str, url: str) -> list[int] | None:

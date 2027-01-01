@@ -215,6 +215,7 @@ def test_a_trusted_origin_makes_that_answer_acceptable(tmp_path, mcprack):
 # --- D-02: how the file is written --------------------------------------------------------------
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
 def test_the_backup_is_private(tmp_path, mcprack):
     target = tmp_path / "client.json"
     target.write_text(json.dumps({"oauth": {"token": "secret"}}))
@@ -232,6 +233,7 @@ def test_the_backup_is_private(tmp_path, mcprack):
     assert "secret" in backup.read_text()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
 def test_the_files_own_permissions_are_kept(tmp_path, mcprack):
     target = tmp_path / "client.json"
     target.write_text("{}")
@@ -243,6 +245,7 @@ def test_the_files_own_permissions_are_kept(tmp_path, mcprack):
     assert stat.S_IMODE(target.stat().st_mode) == 0o640
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symlinks")
 def test_a_symlinked_config_stays_a_symlink(tmp_path, mcprack):
     real = tmp_path / "dotfiles" / "claude.json"
     real.parent.mkdir()
@@ -364,6 +367,7 @@ def test_a_client_name_cannot_alter_the_path(mcprack, client):
 # --- settings -----------------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
 def test_settings_file_is_private_from_the_start(tmp_path):
     old_umask = os.umask(0o022)
     try:
@@ -376,6 +380,7 @@ def test_settings_file_is_private_from_the_start(tmp_path):
     assert loaded.trusted_origins == ("https://p.example",) and loaded.allow_insecure is False
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
 def test_an_existing_loose_settings_file_is_tightened(tmp_path):
     path = tmp_path / "client.env"
     path.write_text("old")

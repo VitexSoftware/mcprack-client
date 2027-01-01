@@ -110,6 +110,7 @@ def test_timer_is_set_up_only_after_yes(tmp_path, monkeypatch):
     units.mkdir()
     (units / "p.timer").write_text("")
     calls = []
+    monkeypatch.setattr(timer.compat, "is_windows", lambda: False)
     monkeypatch.setattr(timer, "UNIT_DIRS", (units,))
     monkeypatch.setattr(timer.shutil, "which", lambda name: "/bin/systemctl")
     monkeypatch.setattr(timer, "_systemctl", lambda *a: calls.append(a) or a[0] != "is-enabled")

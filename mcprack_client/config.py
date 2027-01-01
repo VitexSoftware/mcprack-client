@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import compat
+
 
 def _xdg_config_home() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
@@ -15,7 +17,10 @@ def default_user_config_path() -> Path:
     return _xdg_config_home() / "mcprack" / "client.env"
 
 
-def system_config_path() -> Path:
+def system_config_path() -> Path | None:
+    """None on Windows: there /etc is a folder other users may create."""
+    if compat.is_windows():
+        return None
     return Path("/etc/mcprack/client.env")
 
 
@@ -41,7 +46,7 @@ def _parse_env_file(path: Path) -> dict[str, str]:
     values: dict[str, str] = {}
     if not path.is_file():
         return values
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -68,6 +73,8 @@ def load_settings(
     usr_path = user_path if user_path is not None else default_user_config_path()
 
     for path, label in ((sys_path, "system"), (usr_path, "user")):
+        if path is None:
+            continue
         parsed = _parse_env_file(path)
         if parsed:
             merged.update(parsed)
@@ -119,6 +126,6 @@ def save_settings(
     # tightened afterwards, which leaves the token readable for a moment.
     fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        os.fchmod(handle.fileno(), 0o600)
+        compat.fchmod(handle.fileno(), 0o600)
         handle.write("\n".join(lines) + "\n")
     return target

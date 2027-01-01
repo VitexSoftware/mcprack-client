@@ -1,3 +1,11 @@
+mcprack-client (1.9.0-1) UNRELEASED; urgency=medium
+
+  * Windows support: write files without os.fchmod, retry a locked target,
+    accept files with a UTF-8 BOM, ignore /etc, reject skill paths Windows
+    cannot create, and offer an hourly Task Scheduler task (vitex#447).
+
+ -- Vítězslav Dvořák <info@vitexsoftware.cz>  Fri, 01 Jan 2027 15:00:00 +0100
+
 mcprack-client (1.8.0-1) UNRELEASED; urgency=medium
 
   * sync registers only the mcprack server groups the user chose and

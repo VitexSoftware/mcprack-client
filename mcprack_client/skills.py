@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import compat
+
 MARKER = ".mcprack-managed"
 
 
@@ -47,7 +49,8 @@ def _is_current(dest: Path, bundle: dict[str, Any]) -> bool:
             path = dest / entry["path"]
             if path.is_symlink() or path.read_bytes() != entry["content"].encode("utf-8"):
                 return False
-            if bool(path.stat().st_mode & 0o111) != (entry["kind"] == "script" and entry["executable"]):
+            # Windows has no execute bit to compare.
+            if not compat.is_windows() and bool(path.stat().st_mode & 0o111) != (entry["kind"] == "script" and entry["executable"]):
                 return False
     except (OSError, ValueError, AttributeError):
         return False
@@ -65,7 +68,7 @@ def _write_file(path: Path, data: bytes, mode: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
     with os.fdopen(fd, "wb") as handle:
-        os.fchmod(handle.fileno(), mode)
+        compat.fchmod(handle.fileno(), mode)
         handle.write(data)
 
 

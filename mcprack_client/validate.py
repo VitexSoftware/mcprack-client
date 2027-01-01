@@ -193,6 +193,8 @@ MAX_SKILL_FILE_BYTES = 256 * 1024
 MAX_SKILL_BYTES = 1024 * 1024
 MAX_SKILL_FILES = 64
 _SKILL_PATH = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,3}")
+# File names Windows reserves, with any extension, and it drops a trailing dot.
+_WINDOWS_DEVICE = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?", re.IGNORECASE)
 _SCRIPT_SUFFIXES = (".sh", ".py", ".js", ".ts", ".rb", ".pl", ".ps1")
 _INJECTION = re.compile(r"(^|\s)(!`|```!)")
 # The only shapes a frontmatter line may have, so that no YAML trick (quoted or
@@ -223,12 +225,16 @@ def _skill_md_problems(text: str, kind: str) -> list[str]:
     return []
 
 
+def _unusable_on_windows(path: str) -> bool:
+    return any(part.endswith(".") or _WINDOWS_DEVICE.fullmatch(part) for part in path.split("/"))
+
+
 def validate_skill_bundle(bundle: Any, *, skill_id: str, allow_scripts: bool) -> None:
     """Raise UnsafeConfigError listing every problem of one skill, or return None.
 
     The bundle's paths become file names on this machine and its content becomes
     instructions (or programs) for the user's agent."""
-    if not SKILL_ID.fullmatch(skill_id):
+    if not SKILL_ID.fullmatch(skill_id) or _unusable_on_windows(skill_id):
         raise UnsafeConfigError(["a skill has an unusable id"])
     label = f"skill {skill_id!r}"
     if not isinstance(bundle, dict) or bundle.get("id") != skill_id:
@@ -244,7 +250,7 @@ def validate_skill_bundle(bundle: Any, *, skill_id: str, allow_scripts: bool) ->
     total = 0
     for entry in files:
         path = entry.get("path") if isinstance(entry, dict) else None
-        if not isinstance(path, str) or not _SKILL_PATH.fullmatch(path):
+        if not isinstance(path, str) or not _SKILL_PATH.fullmatch(path) or _unusable_on_windows(path):
             problems.append(f"{label}: a file has an unusable path")
             continue
         where = f"{label}, file {path!r}"
