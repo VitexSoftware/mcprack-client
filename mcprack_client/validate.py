@@ -200,6 +200,7 @@ _SCRIPT_SUFFIXES = (
     # Windows runs these on a double click.
     ".bat", ".cmd", ".com", ".exe", ".msi", ".scr", ".lnk", ".reg", ".hta",
     ".vbs", ".vbe", ".jse", ".wsf", ".wsh", ".psm1", ".psd1", ".pyw",
+    ".jar", ".cpl", ".msc", ".msp", ".pif", ".scf", ".sct", ".ws", ".vb", ".url", ".ps1xml",
 )
 _INJECTION = re.compile(r"(^|\s)(!`|```!)")
 # The only shapes a frontmatter line may have, so that no YAML trick (quoted or
@@ -280,7 +281,7 @@ def validate_skill_bundle(bundle: Any, *, skill_id: str, allow_scripts: bool) ->
             problems.append(f"{where}: binary or larger than {MAX_SKILL_FILE_BYTES} bytes")
         if hashlib.sha256(data).hexdigest() != entry.get("sha256"):
             problems.append(f"{where}: checksum does not match")
-        if kind == "text" and (folded.startswith("scripts/") or folded.endswith(_SCRIPT_SUFFIXES) or executable):
+        if kind == "text" and (folded.startswith("scripts/") or folded.endswith(_SCRIPT_SUFFIXES) or content.startswith("#!") or executable):
             problems.append(f"{where}: a script marked as text")
         if kind == "script" and not allow_scripts:
             problems.append(f"{where}: scripts are not allowed on this machine")
