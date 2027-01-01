@@ -17,6 +17,10 @@ from . import compat
 UNIT_DIRS = (Path("/usr/lib/systemd/user"), Path("/etc/systemd/user"))
 
 
+# By full path: Windows looks for a bare name also in the current directory.
+SCHTASKS = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "schtasks.exe")
+
+
 def _user_unit_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd" / "user"
 
@@ -67,7 +71,7 @@ def task_name(prog: str, extra_args: tuple[str, ...] = ()) -> str:
 
 def _schtasks(*args: str) -> subprocess.CompletedProcess | None:
     try:
-        return subprocess.run(["schtasks", *args], capture_output=True, text=True, errors="replace", timeout=30)
+        return subprocess.run([SCHTASKS, *args], capture_output=True, text=True, errors="replace", timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return None
 

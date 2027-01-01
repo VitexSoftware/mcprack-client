@@ -195,7 +195,12 @@ MAX_SKILL_FILES = 64
 _SKILL_PATH = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,3}")
 # File names Windows reserves, with any extension, and it drops a trailing dot.
 _WINDOWS_DEVICE = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?", re.IGNORECASE)
-_SCRIPT_SUFFIXES = (".sh", ".py", ".js", ".ts", ".rb", ".pl", ".ps1")
+_SCRIPT_SUFFIXES = (
+    ".sh", ".py", ".js", ".ts", ".rb", ".pl", ".ps1",
+    # Windows runs these on a double click.
+    ".bat", ".cmd", ".com", ".exe", ".msi", ".scr", ".lnk", ".reg", ".hta",
+    ".vbs", ".vbe", ".jse", ".wsf", ".wsh", ".psm1", ".psd1", ".pyw",
+)
 _INJECTION = re.compile(r"(^|\s)(!`|```!)")
 # The only shapes a frontmatter line may have, so that no YAML trick (quoted or
 # flow-style keys, merge keys) can hide a key from the check below.
@@ -275,7 +280,7 @@ def validate_skill_bundle(bundle: Any, *, skill_id: str, allow_scripts: bool) ->
             problems.append(f"{where}: binary or larger than {MAX_SKILL_FILE_BYTES} bytes")
         if hashlib.sha256(data).hexdigest() != entry.get("sha256"):
             problems.append(f"{where}: checksum does not match")
-        if kind == "text" and (path.startswith("scripts/") or folded.endswith(_SCRIPT_SUFFIXES) or executable):
+        if kind == "text" and (folded.startswith("scripts/") or folded.endswith(_SCRIPT_SUFFIXES) or executable):
             problems.append(f"{where}: a script marked as text")
         if kind == "script" and not allow_scripts:
             problems.append(f"{where}: scripts are not allowed on this machine")

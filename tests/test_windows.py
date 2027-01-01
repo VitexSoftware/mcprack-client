@@ -94,7 +94,7 @@ def test_task_is_created_only_after_yes(windows, monkeypatch, capsys):
 
     monkeypatch.setattr("sys.stdin", io.StringIO("y\n"))
     timer.offer_timer("mcprack-sync-claude", ("--claude-code",))
-    assert calls[-1][:4] == ["schtasks", "/Create", "/TN", "mcprack-sync-claude-claude-code"]
+    assert calls[-1][:4] == [timer.SCHTASKS, "/Create", "/TN", "mcprack-sync-claude-claude-code"]
     assert "-m mcprack_sync_claude sync --claude-code" in definitions[0]
     assert "<DisallowStartIfOnBatteries>false" in definitions[0]
 
